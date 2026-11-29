@@ -17,7 +17,6 @@ import java.util.concurrent.Callable;
 @Command(mixinStandardHelpOptions = true, 
     name = "lyapunov",
     description = "LYAPUNOV distributed event reliability CLI",
-    mixinStandardHelpOptions = true,
     version = "LYAPUNOV CLI 1.1.0",
     subcommands = {
         LyapunovCli.StatusCommand.class,
