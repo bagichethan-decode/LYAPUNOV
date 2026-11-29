@@ -1,4 +1,4 @@
-﻿package com.lyapunov.cli;
+package com.lyapunov.cli;
 
 import org.junit.jupiter.api.Test;
 import picocli.CommandLine;
@@ -11,11 +11,20 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class LyapunovCliTest {
 
-    private CommandLine commandLine(ByteArrayOutputStream output,
-                                    ByteArrayOutputStream errors) {
+    private CommandLine commandLine(
+        ByteArrayOutputStream output,
+        ByteArrayOutputStream errors
+    ) {
         CommandLine commandLine = new CommandLine(new LyapunovCli());
-        commandLine.setOut(new PrintWriter(output, true, StandardCharsets.UTF_8));
-        commandLine.setErr(new PrintWriter(errors, true, StandardCharsets.UTF_8));
+
+        commandLine.setOut(
+            new PrintWriter(output, true, StandardCharsets.UTF_8)
+        );
+
+        commandLine.setErr(
+            new PrintWriter(errors, true, StandardCharsets.UTF_8)
+        );
+
         return commandLine;
     }
 
@@ -26,9 +35,13 @@ class LyapunovCliTest {
 
         int exitCode = commandLine(output, errors).execute("--help");
 
+        String text = output.toString(StandardCharsets.UTF_8);
+
         assertEquals(0, exitCode);
-        assertTrue(output.toString(StandardCharsets.UTF_8).contains("lyapunov"));
-        assertTrue(output.toString(StandardCharsets.UTF_8).contains("status"));
+        assertTrue(text.contains("lyapunov"));
+        assertTrue(text.contains("status"));
+        assertTrue(text.contains("workers"));
+        assertTrue(text.contains("events"));
         assertTrue(errors.toString(StandardCharsets.UTF_8).isEmpty());
     }
 
@@ -40,7 +53,23 @@ class LyapunovCliTest {
         int exitCode = commandLine(output, errors).execute("--version");
 
         assertEquals(0, exitCode);
-        assertTrue(output.toString(StandardCharsets.UTF_8).contains("1.0.0"));
+        assertTrue(
+            output.toString(StandardCharsets.UTF_8).contains("1.1.0")
+        );
+    }
+
+    @Test
+    void workersHelpIsAvailable() {
+        var output = new ByteArrayOutputStream();
+        var errors = new ByteArrayOutputStream();
+
+        int exitCode = commandLine(output, errors)
+            .execute("workers", "--help");
+
+        assertEquals(0, exitCode);
+        assertTrue(
+            output.toString(StandardCharsets.UTF_8).contains("workers")
+        );
     }
 
     @Test
@@ -48,7 +77,8 @@ class LyapunovCliTest {
         var output = new ByteArrayOutputStream();
         var errors = new ByteArrayOutputStream();
 
-        int exitCode = commandLine(output, errors).execute("events", "--help");
+        int exitCode = commandLine(output, errors)
+            .execute("events", "--help");
 
         assertEquals(0, exitCode);
         assertTrue(output.toString(StandardCharsets.UTF_8).contains("dead"));
@@ -64,8 +94,10 @@ class LyapunovCliTest {
             .execute("events", "create");
 
         assertNotEquals(0, exitCode);
-        assertTrue(errors.toString(StandardCharsets.UTF_8)
-            .contains("--aggregate-type"));
+        assertTrue(
+            errors.toString(StandardCharsets.UTF_8)
+                .contains("--aggregate-type")
+        );
     }
 
     @Test
@@ -78,5 +110,16 @@ class LyapunovCliTest {
 
         assertEquals(2, exitCode);
         assertTrue(errors.toString(StandardCharsets.UTF_8).isEmpty());
+    }
+
+    @Test
+    void deadEventsRejectNegativeOffset() {
+        var output = new ByteArrayOutputStream();
+        var errors = new ByteArrayOutputStream();
+
+        int exitCode = commandLine(output, errors)
+            .execute("events", "dead", "--offset", "-1");
+
+        assertEquals(2, exitCode);
     }
 }
