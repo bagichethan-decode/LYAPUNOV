@@ -5,6 +5,12 @@ import picocli.CommandLine;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintWriter;
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.util.concurrent.atomic.AtomicReference;
 import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -79,4 +85,150 @@ class LyapunovCliTest {
         assertEquals(2, exitCode);
         assertTrue(errors.toString(StandardCharsets.UTF_8).isEmpty());
     }
-}
+
+    private String executeWithCapturedStdout(String... args) {
+        PrintStream original = System.out;
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+
+        try {
+            System.setOut(new PrintStream(captured, true, StandardCharsets.UTF_8));
+            int exitCode = commandLine(
+                new ByteArrayOutputStream(),
+                new ByteArrayOutputStream()
+            ).execute(args);
+
+            assertEquals(0, exitCode);
+            return captured.toString(StandardCharsets.UTF_8);
+        } finally {
+            System.setOut(original);
+        }
+    }
+
+    @Test
+    void statusCommandCallsHealthEndpoint() throws Exception {
+        HttpServer server = HttpServer.create(
+            new InetSocketAddress("127.0.0.1", 0), 0
+        );
+
+        server.createContext("/health", exchange -> {
+            byte[] body = """
+                {"service":"LYAPUNOV","status":"UP","database":"UP"}
+                """.getBytes(StandardCharsets.UTF_8);
+
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+
+        server.start();
+
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort();
+
+            String output = executeWithCapturedStdout(
+                "--api-url", url, "status"
+            );
+
+            assertTrue(output.contains("\"status\""));
+            assertTrue(output.contains("UP"));
+            assertTrue(output.contains("database"));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void deadEventsCommandCallsApiEndpoint() throws Exception {
+        HttpServer server = HttpServer.create(
+            new InetSocketAddress("127.0.0.1", 0), 0
+        );
+
+        AtomicReference<String> requestedPath = new AtomicReference<>();
+
+        server.createContext("/api/v1/events/dead", exchange -> {
+            requestedPath.set(exchange.getRequestURI().toString());
+
+            byte[] body = """
+                {"limit":50,"offset":0,"count":0,"events":[]}
+                """.getBytes(StandardCharsets.UTF_8);
+
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+
+        server.start();
+
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort();
+
+            String output = executeWithCapturedStdout(
+                "--api-url", url, "events", "dead"
+            );
+
+            assertTrue(output.contains("\"events\""));
+            assertTrue(output.contains("\"count\""));
+            assertTrue(requestedPath.get().contains("limit=50"));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void createEventCommandSendsJsonToApi() throws Exception {
+        HttpServer server = HttpServer.create(
+            new InetSocketAddress("127.0.0.1", 0), 0
+        );
+
+        AtomicReference<String> receivedBody = new AtomicReference<>();
+        AtomicReference<String> receivedMethod = new AtomicReference<>();
+
+        server.createContext("/api/v1/events", exchange -> {
+            receivedMethod.set(exchange.getRequestMethod());
+            receivedBody.set(new String(
+                exchange.getRequestBody().readAllBytes(),
+                StandardCharsets.UTF_8
+            ));
+
+            byte[] body = """
+                {
+                  "id":"event-123",
+                  "aggregateType":"ORDER",
+                  "aggregateId":"order-1001",
+                  "eventType":"ORDER_CREATED",
+                  "status":"PENDING"
+                }
+                """.getBytes(StandardCharsets.UTF_8);
+
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(201, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+
+        server.start();
+
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort();
+
+            String output = executeWithCapturedStdout(
+                "--api-url", url,
+                "events", "create",
+                "--aggregate-type", "ORDER",
+                "--aggregate-id", "order-1001",
+                "--event-type", "ORDER_CREATED",
+                "--payload", "{\"orderId\":\"order-1001\",\"amount\":1250}"
+            );
+
+            assertEquals("POST", receivedMethod.get());
+            assertTrue(receivedBody.get().contains("\"aggregateType\":\"ORDER\""));
+            assertTrue(receivedBody.get().contains("\"ORDER_CREATED\""));
+            assertTrue(receivedBody.get().contains("\"amount\":1250"));
+            assertTrue(output.contains("PENDING"));
+            assertTrue(output.contains("event-123"));
+        } finally {
+            server.stop(0);
+        }
+    }}
