@@ -1,10 +1,11 @@
-package com.lyapunov.cli;
+﻿package com.lyapunov.cli;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
+import picocli.CommandLine.Parameters;
 import picocli.CommandLine.ParentCommand;
 
 import java.net.URI;
@@ -14,13 +15,13 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.concurrent.Callable;
 
-@Command(mixinStandardHelpOptions = true, 
+@Command(
     name = "lyapunov",
     description = "LYAPUNOV distributed event reliability CLI",
-    version = "LYAPUNOV CLI 1.1.0",
+    mixinStandardHelpOptions = true,
+    version = "LYAPUNOV CLI 1.0.0",
     subcommands = {
         LyapunovCli.StatusCommand.class,
-        LyapunovCli.WorkersCommand.class,
         LyapunovCli.EventsCommand.class
     }
 )
@@ -53,7 +54,7 @@ public class LyapunovCli implements Runnable {
         return apiUrl;
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "status", description = "Check LYAPUNOV API health")
+    @Command(name = "status", description = "Check LYAPUNOV API health")
     static class StatusCommand implements Callable<Integer> {
 
         @ParentCommand
@@ -65,29 +66,11 @@ public class LyapunovCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "workers", description = "List registered worker status")
-    static class WorkersCommand implements Callable<Integer> {
-
-        @ParentCommand
-        private LyapunovCli parent;
-
-        @Override
-        public Integer call() {
-            return parent.client().get(
-                parent.apiUrl(),
-                "/api/v1/workers"
-            );
-        }
-    }
-
-    @Command(mixinStandardHelpOptions = true, 
-        name = "events",
-        description = "Manage reliability events",
+    @Command(name = "events", description = "Manage reliability events",
         subcommands = {
             DeadEventsCommand.class,
             CreateEventCommand.class
-        }
-    )
+        })
     static class EventsCommand implements Runnable {
 
         @ParentCommand
@@ -107,45 +90,33 @@ public class LyapunovCli implements Runnable {
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "dead", description = "List dead-letter events")
+    @Command(name = "dead", description = "List dead-letter events")
     static class DeadEventsCommand implements Callable<Integer> {
 
         @ParentCommand
         private EventsCommand parent;
 
-        @Option(
-            names = "--limit",
-            defaultValue = "50",
-            description = "Maximum number of events (1-500)"
-        )
+        @Option(names = "--limit", defaultValue = "50",
+            description = "Maximum number of events (1-500)")
         private int limit;
 
-        @Option(
-            names = "--offset",
-            defaultValue = "0",
-            description = "Pagination offset"
-        )
+        @Option(names = "--offset", defaultValue = "0",
+            description = "Pagination offset")
         private int offset;
 
         @Override
         public Integer call() {
             if (limit < 1 || limit > 500 || offset < 0) {
-                System.err.println(
-                    "Invalid pagination: limit must be 1-500 " +
-                    "and offset must be non-negative."
-                );
+                System.err.println("Invalid pagination: limit must be 1-500 and offset must be non-negative.");
                 return 2;
             }
 
-            String path =
-                "/api/v1/events/dead?limit=" + limit +
-                "&offset=" + offset;
-
+            String path = "/api/v1/events/dead?limit=" + limit + "&offset=" + offset;
             return parent.client().get(parent.apiUrl(), path);
         }
     }
 
-    @Command(mixinStandardHelpOptions = true, name = "create", description = "Create a reliability event")
+    @Command(name = "create", description = "Create a reliability event")
     static class CreateEventCommand implements Callable<Integer> {
 
         @ParentCommand
@@ -160,11 +131,8 @@ public class LyapunovCli implements Runnable {
         @Option(names = "--event-type", required = true)
         private String eventType;
 
-        @Option(
-            names = "--payload",
-            required = true,
-            description = "JSON payload for the event"
-        )
+        @Option(names = "--payload", required = true,
+            description = "JSON payload for the event")
         private String payload;
 
         @Override
@@ -174,9 +142,7 @@ public class LyapunovCli implements Runnable {
                 JsonNode payloadNode = mapper.readTree(payload);
 
                 if (payloadNode == null || payloadNode.isNull()) {
-                    System.err.println(
-                        "Payload must be valid, non-null JSON."
-                    );
+                    System.err.println("Payload must be valid, non-null JSON.");
                     return 2;
                 }
 
@@ -191,11 +157,8 @@ public class LyapunovCli implements Runnable {
                     "/api/v1/events",
                     mapper.writeValueAsString(body)
                 );
-
             } catch (Exception exception) {
-                System.err.println(
-                    "Invalid JSON payload: " + exception.getMessage()
-                );
+                System.err.println("Invalid JSON payload: " + exception.getMessage());
                 return 2;
             }
         }
@@ -243,21 +206,17 @@ public class LyapunovCli implements Runnable {
 
                 try {
                     JsonNode json = mapper.readTree(response.body());
-                    System.out.println(
-                        mapper.writerWithDefaultPrettyPrinter()
-                            .writeValueAsString(json)
-                    );
+                    System.out.println(mapper.writerWithDefaultPrettyPrinter()
+                        .writeValueAsString(json));
                 } catch (Exception ignored) {
                     System.out.println(response.body());
                 }
 
-                return response.statusCode() >= 200 &&
-                    response.statusCode() < 300 ? 0 : 1;
+                return response.statusCode() >= 200
+                    && response.statusCode() < 300 ? 0 : 1;
 
             } catch (Exception exception) {
-                System.err.println(
-                    "API request failed: " + exception.getMessage()
-                );
+                System.err.println("API request failed: " + exception.getMessage());
                 return 1;
             }
         }
