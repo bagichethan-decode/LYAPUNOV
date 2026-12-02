@@ -1,4 +1,4 @@
-﻿package com.lyapunov.cli;
+package com.lyapunov.cli;
 
 import org.junit.jupiter.api.Test;
 import picocli.CommandLine;

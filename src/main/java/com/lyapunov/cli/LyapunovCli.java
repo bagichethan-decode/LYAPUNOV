@@ -1,4 +1,4 @@
-﻿package com.lyapunov.cli;
+package com.lyapunov.cli;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -9,36 +9,43 @@ import picocli.CommandLine.Parameters;
 import picocli.CommandLine.ParentCommand;
 
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.Callable;
 
 @Command(
     name = "lyapunov",
-    description = "LYAPUNOV distributed event reliability CLI",
     mixinStandardHelpOptions = true,
-    version = "LYAPUNOV CLI 1.0.0",
+    version = "LYAPUNOV 1.0.0",
+    description = "Distributed event reliability command-line interface.",
     subcommands = {
         LyapunovCli.StatusCommand.class,
         LyapunovCli.EventsCommand.class
     }
 )
-public class LyapunovCli implements Runnable {
+public final class LyapunovCli implements Runnable {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     @Option(
         names = "--api-url",
-        description = "LYAPUNOV API base URL",
-        defaultValue = "${env:LYAPUNOV_API_URL:-http://127.0.0.1:8081}"
+        scope = CommandLine.ScopeType.INHERIT,
+        description = "LYAPUNOV API base URL."
     )
-    private String apiUrl;
-
-    private final ApiClient client = new ApiClient();
+    private String apiUrl = System.getenv().getOrDefault(
+        "LYAPUNOV_API_URL",
+        "http://127.0.0.1:8081"
+    );
 
     public static void main(String[] args) {
         int exitCode = new CommandLine(new LyapunovCli()).execute(args);
-        System.exit(exitCode);
+        if (exitCode != 0) {
+            System.exit(exitCode);
+        }
     }
 
     @Override
@@ -47,42 +54,41 @@ public class LyapunovCli implements Runnable {
     }
 
     private ApiClient client() {
-        return client;
+        return new ApiClient(apiUrl);
     }
 
-    private String apiUrl() {
-        return apiUrl;
-    }
-
-    @Command(name = "status", description = "Check LYAPUNOV API health")
-    static class StatusCommand implements Callable<Integer> {
+    @Command(
+        name = "status",
+        description = "Check API and database readiness."
+    )
+    static final class StatusCommand implements Callable<Integer> {
 
         @ParentCommand
         private LyapunovCli parent;
 
         @Override
-        public Integer call() {
-            return parent.client().get(parent.apiUrl(), "/health");
+        public Integer call() throws Exception {
+            JsonNode response = parent.client().get("/health");
+            System.out.println(JSON.writerWithDefaultPrettyPrinter()
+                .writeValueAsString(response));
+
+            return "UP".equals(response.path("status").asText()) ? 0 : 1;
         }
     }
 
-    @Command(name = "events", description = "Manage reliability events",
+    @Command(
+        name = "events",
+        mixinStandardHelpOptions = true,
+        description = "Create and inspect outbox events.",
         subcommands = {
             DeadEventsCommand.class,
             CreateEventCommand.class
-        })
-    static class EventsCommand implements Runnable {
+        }
+    )
+    static final class EventsCommand implements Runnable {
 
         @ParentCommand
         private LyapunovCli parent;
-
-        private ApiClient client() {
-            return parent.client();
-        }
-
-        private String apiUrl() {
-            return parent.apiUrl();
-        }
 
         @Override
         public void run() {
@@ -90,37 +96,57 @@ public class LyapunovCli implements Runnable {
         }
     }
 
-    @Command(name = "dead", description = "List dead-letter events")
-    static class DeadEventsCommand implements Callable<Integer> {
+    @Command(
+        name = "dead",
+        description = "List dead-letter events."
+    )
+    static final class DeadEventsCommand implements Callable<Integer> {
 
         @ParentCommand
-        private EventsCommand parent;
+        private EventsCommand events;
 
-        @Option(names = "--limit", defaultValue = "50",
-            description = "Maximum number of events (1-500)")
+        @Option(
+            names = "--limit",
+            defaultValue = "50",
+            description = "Maximum number of events (1-500)."
+        )
         private int limit;
 
-        @Option(names = "--offset", defaultValue = "0",
-            description = "Pagination offset")
+        @Option(
+            names = "--offset",
+            defaultValue = "0",
+            description = "Pagination offset."
+        )
         private int offset;
 
         @Override
-        public Integer call() {
+        public Integer call() throws Exception {
             if (limit < 1 || limit > 500 || offset < 0) {
-                System.err.println("Invalid pagination: limit must be 1-500 and offset must be non-negative.");
-                return 2;
+                throw new CommandLine.ParameterException(
+                    new CommandLine(this),
+                    "limit must be 1-500 and offset must not be negative"
+                );
             }
 
-            String path = "/api/v1/events/dead?limit=" + limit + "&offset=" + offset;
-            return parent.client().get(parent.apiUrl(), path);
+            JsonNode response = events.parent.client().get(
+                "/api/v1/events/dead?limit=" + limit + "&offset=" + offset
+            );
+
+            System.out.println(JSON.writerWithDefaultPrettyPrinter()
+                .writeValueAsString(response));
+
+            return 0;
         }
     }
 
-    @Command(name = "create", description = "Create a reliability event")
-    static class CreateEventCommand implements Callable<Integer> {
+    @Command(
+        name = "create",
+        description = "Create an event in the transactional outbox."
+    )
+    static final class CreateEventCommand implements Callable<Integer> {
 
         @ParentCommand
-        private EventsCommand parent;
+        private EventsCommand events;
 
         @Option(names = "--aggregate-type", required = true)
         private String aggregateType;
@@ -131,94 +157,120 @@ public class LyapunovCli implements Runnable {
         @Option(names = "--event-type", required = true)
         private String eventType;
 
-        @Option(names = "--payload", required = true,
-            description = "JSON payload for the event")
+        @Option(
+            names = "--payload",
+            required = true,
+            description = "JSON payload."
+        )
         private String payload;
 
         @Override
-        public Integer call() {
+        public Integer call() throws Exception {
+            JsonNode payloadNode;
+
             try {
-                ObjectMapper mapper = new ObjectMapper();
-                JsonNode payloadNode = mapper.readTree(payload);
-
-                if (payloadNode == null || payloadNode.isNull()) {
-                    System.err.println("Payload must be valid, non-null JSON.");
-                    return 2;
-                }
-
-                var body = mapper.createObjectNode();
-                body.put("aggregateType", aggregateType);
-                body.put("aggregateId", aggregateId);
-                body.put("eventType", eventType);
-                body.set("payload", payloadNode);
-
-                return parent.client().post(
-                    parent.apiUrl(),
-                    "/api/v1/events",
-                    mapper.writeValueAsString(body)
-                );
+                payloadNode = JSON.readTree(payload);
             } catch (Exception exception) {
-                System.err.println("Invalid JSON payload: " + exception.getMessage());
-                return 2;
+                throw new CommandLine.ParameterException(
+                    new CommandLine(this),
+                    "--payload must contain valid JSON"
+                );
             }
+
+            if (payloadNode == null || payloadNode.isNull()) {
+                throw new CommandLine.ParameterException(
+                    new CommandLine(this),
+                    "--payload must not be null"
+                );
+            }
+
+            var body = JSON.createObjectNode();
+            body.put("aggregateType", aggregateType);
+            body.put("aggregateId", aggregateId);
+            body.put("eventType", eventType);
+            body.set("payload", payloadNode);
+
+            JsonNode response = events.parent.client().post(
+                "/api/v1/events",
+                JSON.writeValueAsString(body)
+            );
+
+            System.out.println(JSON.writerWithDefaultPrettyPrinter()
+                .writeValueAsString(response));
+
+            return 0;
         }
     }
 
-    static class ApiClient {
+    static final class ApiClient {
 
-        private final HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(5))
-            .build();
+        private final URI baseUri;
+        private final HttpClient httpClient;
 
-        private final ObjectMapper mapper = new ObjectMapper();
-
-        int get(String baseUrl, String path) {
-            return send(baseUrl, path, null);
-        }
-
-        int post(String baseUrl, String path, String body) {
-            return send(baseUrl, path, body);
-        }
-
-        private int send(String baseUrl, String path, String body) {
-            try {
-                String normalizedBase = baseUrl.replaceAll("/+$", "");
-                URI uri = URI.create(normalizedBase + path);
-
-                HttpRequest.Builder builder = HttpRequest.newBuilder()
-                    .uri(uri)
-                    .timeout(Duration.ofSeconds(15))
-                    .header("Accept", "application/json");
-
-                if (body == null) {
-                    builder.GET();
-                } else {
-                    builder.header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(body));
-                }
-
-                HttpResponse<String> response = httpClient.send(
-                    builder.build(),
-                    HttpResponse.BodyHandlers.ofString()
+        ApiClient(String baseUrl) {
+            if (baseUrl == null || baseUrl.isBlank()) {
+                throw new IllegalArgumentException(
+                    "API URL must not be blank"
                 );
-
-                System.out.println("HTTP " + response.statusCode());
-
-                try {
-                    JsonNode json = mapper.readTree(response.body());
-                    System.out.println(mapper.writerWithDefaultPrettyPrinter()
-                        .writeValueAsString(json));
-                } catch (Exception ignored) {
-                    System.out.println(response.body());
-                }
-
-                return response.statusCode() >= 200
-                    && response.statusCode() < 300 ? 0 : 1;
-
-            } catch (Exception exception) {
-                System.err.println("API request failed: " + exception.getMessage());
-                return 1;
             }
+
+            String normalized = baseUrl.endsWith("/")
+                ? baseUrl.substring(0, baseUrl.length() - 1)
+                : baseUrl;
+
+            this.baseUri = URI.create(normalized);
+
+            if (!"http".equalsIgnoreCase(baseUri.getScheme())
+                && !"https".equalsIgnoreCase(baseUri.getScheme())) {
+                throw new IllegalArgumentException(
+                    "API URL must use HTTP or HTTPS"
+                );
+            }
+
+            this.httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(3))
+                .build();
+        }
+
+        JsonNode get(String path) throws Exception {
+            HttpRequest request = HttpRequest.newBuilder()
+                .uri(baseUri.resolve(path))
+                .timeout(Duration.ofSeconds(10))
+                .header("Accept", "application/json")
+                .GET()
+                .build();
+
+            return send(request);
+        }
+
+        JsonNode post(String path, String body) throws Exception {
+            HttpRequest request = HttpRequest.newBuilder()
+                .uri(baseUri.resolve(path))
+                .timeout(Duration.ofSeconds(10))
+                .header("Accept", "application/json")
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+
+            return send(request);
+        }
+
+        private JsonNode send(HttpRequest request) throws Exception {
+            HttpResponse<String> response = httpClient.send(
+                request,
+                HttpResponse.BodyHandlers.ofString()
+            );
+
+            if (response.statusCode() < 200
+                || response.statusCode() >= 300) {
+                throw new IllegalStateException(
+                    "API request failed with HTTP "
+                        + response.statusCode() + ": "
+                        + response.body()
+                );
+            }
+
+            return JSON.readTree(response.body());
         }
     }
 }
