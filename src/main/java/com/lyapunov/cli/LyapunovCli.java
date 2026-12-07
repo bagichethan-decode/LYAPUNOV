@@ -24,6 +24,7 @@ import java.util.concurrent.Callable;
     description = "Distributed event reliability command-line interface.",
     subcommands = {
         LyapunovCli.StatusCommand.class,
+        LyapunovCli.WorkersCommand.class,
         LyapunovCli.EventsCommand.class
     }
 )
@@ -73,6 +74,45 @@ public final class LyapunovCli implements Runnable {
                 .writeValueAsString(response));
 
             return "UP".equals(response.path("status").asText()) ? 0 : 1;
+        }
+    }
+
+    @Command(
+        name = "workers",
+        mixinStandardHelpOptions = true,
+        description = "Inspect registered workers.",
+        subcommands = {
+            ListWorkersCommand.class
+        }
+    )
+    static final class WorkersCommand implements Runnable {
+
+        @ParentCommand
+        private LyapunovCli parent;
+
+        @Override
+        public void run() {
+            CommandLine.usage(this, System.out);
+        }
+    }
+
+    @Command(
+        name = "list",
+        description = "List registered workers and their heartbeat status."
+    )
+    static final class ListWorkersCommand implements Callable<Integer> {
+
+        @ParentCommand
+        private WorkersCommand workers;
+
+        @Override
+        public Integer call() throws Exception {
+            JsonNode response = workers.parent.client().get("/api/v1/workers");
+
+            System.out.println(JSON.writerWithDefaultPrettyPrinter()
+                .writeValueAsString(response));
+
+            return 0;
         }
     }
 
