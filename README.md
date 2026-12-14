@@ -1,16 +1,3 @@
-﻿# LYAPUNOV
-
-### Distributed Event Reliability & Fault-Verification Platform
-
-> A distributed event delivery system that tests message reliability, ordering, and recovery under real-world failures.
-
-[![Java 21](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk\&logoColor=white)](https://www.oracle.com/java/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%2B-336791?logo=postgresql\&logoColor=white)](https://www.postgresql.org/)
-[![Apache Kafka](https://img.shields.io/badge/Apache%20Kafka-3.7%2B-231F20?logo=apachekafka\&logoColor=white)](https://kafka.apache.org/)
-[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker\&logoColor=white)](https://www.docker.com/)
-[![Linux](https://img.shields.io/badge/Linux-Systems%20Tooling-FCC624?logo=linux\&logoColor=black)](https://www.linux.org/)
-
----
 # LYAPUNOV
 ### Distributed Event Reliability & Fault Verification Platform
 
@@ -21,6 +8,7 @@ A Java-based distributed event processing system built to improve delivery relia
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue?logo=postgresql)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker)
 ![Maven](https://img.shields.io/badge/Maven-Build-C71A36?logo=apachemaven)
+[![Linux](https://img.shields.io/badge/Linux-Systems%20Tooling-FCC624?logo=linux\&logoColor=black)](https://www.linux.org/)
 
 ---
 
