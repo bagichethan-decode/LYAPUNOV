@@ -14,721 +14,1134 @@
 
 ## Overview
 
-Modern backend systems often use asynchronous events to keep services in sync.
+LYAPUNOV is a Java-based distributed event reliability system designed to implement, inspect and verify reliable event delivery across PostgreSQL and Apache Kafka.
 
-The difficult part is what happens when something fails between those services.
+It focuses on problems that arise in asynchronous distributed systems: failed message delivery, duplicate processing, retry management, worker crashes, stale processing claims, event ordering and recovery.
 
-A database transaction may succeed while a message broker is temporarily unavailable. A worker may crash during delivery. A network connection may disappear halfway through a request. A broker may restart while events are being processed.
+The project combines a transactional outbox, background relay workers, a consumer-side inbox, a REST API, a command-line interface and deterministic fault-verification tooling.
 
-These failures can leave distributed systems in an inconsistent state even when individual services appear healthy.
+Project status: Core reliability components, API implementations, CLI commands, worker monitoring infrastructure and deterministic fault-verification components are present in the repository. Full infrastructure-level crash-recovery validation and production hardening remain ongoing work.
 
-**LYAPUNOV** is being built to explore and verify these failure scenarios.
+Table of Contents
 
-The project combines a **transactional event delivery engine** with an independent **fault-injection and verification system**. Instead of testing only the normal path, LYAPUNOV deliberately introduces failures and checks whether the system recovers while preserving its defined delivery guarantees.
+1. The Problem
 
-The name comes from **Aleksandr Lyapunov**, whose work on stability examines how systems behave when they are disturbed.
+2. What LYAPUNOV Does
 
----
+3. System Architecture
 
-## The Problem
+4. Core Engineering Components
 
-A common backend design performs two independent operations:
+5. Reliability Mechanisms
 
-```text
-Application
-     â”‚
-     â”œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â–º PostgreSQL
-     â”‚                    â”‚
-     â”‚                 COMMIT âœ“
-     â”‚
-     â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â–º Kafka
-                          â”‚
-                       FAILURE âœ—
-```
+6. Database Design
 
-If the database update succeeds but the event publish fails, the database and downstream services can disagree.
+7. REST API
 
-This is commonly referred to as the **dual-write problem**.
+8. Command-Line Interface
 
-LYAPUNOV uses the **Transactional Outbox Pattern** to make the database transaction the durable source of the event.
+9. Fault Injection and Verification
 
-```mermaid
-flowchart LR
-    A[Application] --> B[(PostgreSQL)]
-    B --> C[Outbox Events]
-    C --> D[LYAPUNOV Event Engine]
-    D --> E[Apache Kafka]
-    E --> F[Downstream Services]
-```
+10. Monitoring and Observability
 
-The application writes its business change and the corresponding outbox event in the same database transaction.
+11. Technology Stack
 
-The LYAPUNOV engine then reads those persisted events and attempts to deliver them to Kafka.
+12. Getting Started
 
----
+13. Build and Test
 
-## What LYAPUNOV Does
+14. Project Structure
 
-The project has three main parts.
+15. Current Implementation Status
 
-### 1. Event Delivery Engine
+16. Engineering Roadmap
 
-The core Java service responsible for reading durable outbox events and publishing them to Kafka.
+1. The Problem
 
-It is designed around:
+Modern applications frequently communicate through asynchronous events.
 
-* PostgreSQL `SELECT ... FOR UPDATE SKIP LOCKED`
-* Concurrent event processing
-* Worker leases
-* Retry and exponential backoff
-* Per-aggregate ordering
-* Kafka acknowledgements
-* Dead-letter handling
-* Crash recovery
+For example, consider an e-commerce application:
 
-The initial delivery model is **at-least-once delivery**.
+A customer places an order.
 
-That distinction matters.
+The application saves the order in its database.
 
-A crash after Kafka accepts an event but before the database state is updated can result in the same event being published again.
+An event is published to Kafka.
 
-LYAPUNOV treats this as a behavior to measure and verify rather than pretending that duplicates cannot happen.
+Other services consume that event to process payments, update inventory or send notifications.
 
----
+However, distributed systems introduce several failure scenarios.
 
-### 2. Fault Injection Engine
+Failure scenario
 
-The system will deliberately introduce failures while events are being processed.
+Potential consequence
 
-Planned failure scenarios include:
+Application crashes after a database transaction
 
-* Process termination
-* Kafka connectivity failures
-* PostgreSQL connectivity failures
-* Network interruptions
-* Delayed responses
-* Worker failures
-* Poison or malformed events
+An event may never be published
 
-The purpose of the fault injector is simple:
+Message delivery fails
 
-> **Break the system in controlled ways and observe what happens next.**
+Downstream services may not receive an event
 
----
+A message is delivered more than once
 
-### 3. Independent Verification Engine
+Duplicate processing
 
-A separate consumer observes the resulting Kafka stream and verifies the behavior of the system.
+A worker crashes during processing
 
-It will check:
+Events may remain temporarily unprocessed
 
-* Missing events
-* Duplicate deliveries
-* Per-aggregate ordering
-* Dead-letter behavior
-* Recovery time
-* Throughput during failures
-* Successful recovery after process crashes
+A worker continues after losing its processing lease
 
-The verifier is intentionally independent from the delivery engine.
+Stale ownership and conflicting updates
 
-The system should not simply say:
+Events are processed out of sequence
 
-> "I delivered everything correctly."
+Incorrect business state
 
-The verifier should be able to examine the resulting stream and determine whether that statement is actually true.
+A consumer crashes before committing its offset
 
----
+A message may be delivered again
 
-# System Architecture
+These problems become more difficult as applications are distributed across multiple services.
 
-```mermaid
-flowchart TB
+LYAPUNOV explores how these reliability problems can be handled through durable event storage, controlled delivery, retry mechanisms, idempotent consumption and verification.
 
-    G[Workload Generator]
+2. What LYAPUNOV Does
 
-    DB[(PostgreSQL)]
-    OUT[Outbox Events]
+LYAPUNOV provides a reliability-oriented event processing pipeline.
 
-    ENGINE[LYAPUNOV Event Engine]
+Its main responsibilities are:
 
-    KAFKA[(Apache Kafka)]
+Persist events before attempting asynchronous delivery.
 
-    VERIFY[Independent Invariant Verifier]
+Relay pending events from PostgreSQL to Kafka.
 
-    REPORT[Experiment Report]
+Track event delivery and processing history.
 
-    CHAOS[Chaos / Fault Injector]
+Manage worker ownership through leases.
 
-    G --> DB
-    DB --> OUT
-    OUT --> ENGINE
-    ENGINE --> KAFKA
-    KAFKA --> VERIFY
-    VERIFY --> REPORT
+Recover events after failed delivery attempts.
 
-    CHAOS -. Process failures .-> ENGINE
-    CHAOS -. Network failures .-> ENGINE
-    CHAOS -. Broker failures .-> KAFKA
-    CHAOS -. Database failures .-> DB
-```
+Allocate sequence numbers for aggregate-level ordering.
 
----
+Detect stale worker claims.
 
-## Event Lifecycle
+Support consumer-side duplicate detection.
 
-A simplified event lifecycle looks like this:
+Persist invalid consumer messages for investigation.
 
-```text
-CREATED
-   â”‚
-   â–¼
-PERSISTED
-   â”‚
-   â–¼
-CLAIMED
-   â”‚
-   â–¼
-PUBLISHED
-   â”‚
-   â–¼
-ACKNOWLEDGED
-   â”‚
-   â–¼
-COMPLETED
-```
+Expose operational information through APIs and CLI commands.
 
-If the worker fails before completion:
+Export worker metrics for monitoring.
 
-```text
-CLAIMED
-   â”‚
-   â”‚  process crash
-   â–¼
-LEASE EXPIRES
-   â”‚
-   â–¼
-RE-CLAIMED
-   â”‚
-   â–¼
-RETRIED
-   â”‚
-   â–¼
-PUBLISHED
-```
+Verify missing, duplicate, unexpected and out-of-order events in deterministic experiments.
 
-The important part is that the event remains durable in PostgreSQL until the delivery process has successfully completed its required acknowledgement flow.
+The system is designed around at-least-once delivery with idempotent consumer processing, rather than assuming that distributed message delivery happens exactly once.
 
----
+3. System Architecture
 
-# Reliability Model
+High-Level Architecture
 
-LYAPUNOV is built around **at-least-once delivery**.
+flowchart TD
+    A[Application / Event Producer]
+    B[REST API / Outbox Repository]
+    C[(PostgreSQL)]
+    D[Outbox Relay Worker]
+    E[Apache Kafka]
+    F[Kafka Consumer]
+    G[Consumer Inbox Processor]
+    H[(Consumer Database)]
+    I[Dead Letter Storage]
+    J[Event History]
+    K[Worker Heartbeats]
+    L[Prometheus]
+    M[Grafana]
+    N[CLI]
+    O[Fault Verification Engine]
 
-The system is not designed to make the unrealistic claim that an event can never be delivered twice.
+    A --> B
+    B --> C
+    C --> D
+    D --> E
+    E --> F
+    F --> G
+    G --> H
+    G --> I
 
-Instead, the verification layer measures what happens during failure and recovery.
+    D --> J
+    D --> K
+    C --> J
 
-For an aggregate with monotonically increasing sequence numbers:
+    K --> L
+    L --> M
 
-```text
-Expected:
+    N --> B
+    N --> K
+    O --> E
+    O --> J
 
-1 â†’ 2 â†’ 3 â†’ 4 â†’ 5 â†’ 6 â†’ 7 â†’ ...
+Event Processing Flow
 
-```
+Step 1 — Event creation
 
-The verifier checks for:
+An application submits an event containing:
 
-```text
-Missing sequence
-1 â†’ 2 â†’ 4 â†’ 5
-        â†‘
-      missing 3
+Aggregate type
 
-Ordering violation
-1 â†’ 2 â†’ 4 â†’ 3 â†’ 5
-            â†‘
-        out of order
+Aggregate ID
 
-Duplicate replay
-1 â†’ 2 â†’ 3 â†’ 3 â†’ 4
-            â†‘
-        duplicate
-```
+Event type
 
-Duplicates may occur during crash recovery under at-least-once delivery.
+JSON payload
 
-Missing events and ordering violations are treated as correctness failures for the relevant experiment.
+The event is persisted in PostgreSQL.
 
----
+Step 2 — Transactional outbox
 
-# Core Technical Components
+The event is stored in the outbox before asynchronous publication.
 
-## PostgreSQL Outbox
+This separates the application's database transaction from the eventual message delivery process.
 
-The application writes the business mutation and event record within the same database transaction.
+Step 3 — Worker claims an event
 
-Conceptually:
+A background relay worker claims eligible events from the outbox.
 
-```sql
-BEGIN;
+The claim contains ownership information and a time-limited lease.
 
-UPDATE business_table
-SET ...
+Step 4 — Kafka publication
 
-INSERT INTO outbox_events (...);
+The worker publishes the event to the configured Kafka topic.
 
-COMMIT;
-```
+Step 5 — Delivery acknowledgement
 
-The event is therefore persisted together with the business state change.
+After successful publication, the worker updates the corresponding outbox record.
 
----
+If publication fails, the event is scheduled for another attempt according to its retry policy.
 
-## Concurrent Polling
+Step 6 — Consumer processing
 
-Multiple workers will use PostgreSQL row locking to safely process available events concurrently.
+The consumer receives the event and uses PostgreSQL-backed inbox processing to identify previously processed events.
 
-The planned polling mechanism uses:
+Step 7 — Verification and monitoring
 
-```sql
-SELECT ...
-FROM outbox_events
-WHERE status = 'PENDING'
-ORDER BY created_at
-FOR UPDATE SKIP LOCKED
-LIMIT ?;
-```
+Delivery history, worker heartbeats, counters and verification reports help inspect system behaviour.
 
-`SKIP LOCKED` allows workers to avoid waiting on rows already claimed by another worker.
+4. Core Engineering Components
 
----
+4.1 Transactional Outbox
 
-## Worker Leases
+The transactional outbox is the foundation of LYAPUNOV.
 
-Workers will use time-bounded ownership of events or partitions.
+Instead of publishing a message directly during a business transaction, the application first persists the event in PostgreSQL.
 
-If a worker disappears unexpectedly, its ownership can expire and another worker can recover the work.
+A separate worker is responsible for publishing pending events to Kafka.
 
-This is important for handling failures such as:
+Benefits:
 
-```text
-Worker A
-   â”‚
-   â”œâ”€â”€ claims work
-   â”‚
-   Xâ”€â”€ process crashes
-   â”‚
-   â–¼
-Lease expires
-   â”‚
-   â–¼
-Worker B
-   â”‚
-   â””â”€â”€ recovers work
-```
+Durable event storage.
 
----
+Separation between database writes and message delivery.
 
-## Kafka Delivery
+Recovery after temporary broker failures.
 
-The event engine will publish events to Kafka using explicit producer acknowledgement settings.
+Controlled retries.
 
-Per-aggregate ordering will be maintained by consistently routing events belonging to the same aggregate to the same Kafka partition.
+Delivery history.
 
-For example:
+4.2 Background Relay Workers
 
-```text
-user-101 â†’ partition 2
-user-205 â†’ partition 0
-user-314 â†’ partition 1
-user-101 â†’ partition 2
-```
+LYAPUNOV includes a configurable background worker responsible for processing pending outbox events.
 
-This allows the sequence of events belonging to one aggregate to remain ordered within that partition.
+Worker responsibilities include:
 
----
+Claiming eligible events.
 
-## Retry and Backoff
+Publishing messages to Kafka.
 
-Transient failures should not immediately become permanent failures.
+Recording successful deliveries.
 
-The engine will use retry attempts with exponential backoff and jitter.
+Scheduling failed deliveries for retry.
 
-Conceptually:
+Updating worker heartbeat information.
 
-```text
-Attempt 1
-   â”‚
-   â””â”€â”€ failure
-        â”‚
-        â–¼
-      wait
-        â”‚
-Attempt 2
-   â”‚
-   â””â”€â”€ failure
-        â”‚
-        â–¼
-      longer wait
-        â”‚
-Attempt 3
-   â”‚
-   â””â”€â”€ success
-```
+Recording stale claim observations.
 
-Persistent failures can eventually be routed to the Dead-Letter Queue.
+Worker behaviour can be configured through environment variables.
 
----
+4.3 Consumer Inbox
 
-# Chaos Testing
+The consumer-side inbox provides durable deduplication.
 
-Normal tests answer:
+It identifies an event using the combination of:
 
-> Does the system work?
+consumer_name + event_id
 
-LYAPUNOV's chaos experiments ask:
+A database uniqueness constraint prevents the same logical consumer from registering the same event more than once.
 
-> What happens when the system stops working normally?
+The Kafka consumer also disables automatic offset commits and coordinates offset commits with successful inbox processing.
 
-Planned experiments include:
+4.4 Event History
 
-### Process Failure
+LYAPUNOV maintains event history records to track important processing actions.
 
-```text
-Generate events
-      â†“
-Start relay
-      â†“
-Process events
-      â†“
-SIGKILL relay
-      â†“
-Recover
-      â†“
-Verify stream
-```
+This helps investigate:
 
-### Network Failure
+Event lifecycle transitions.
 
-```text
-Producer
-   â”‚
-   X
-   â”‚
-Kafka
+Worker activity.
 
-Network connection interrupted
-        â†“
-Retry
-        â†“
-Recovery
-        â†“
-Verification
-```
+Delivery failures.
 
-### Broker Failure
+Retry behaviour.
 
-The experiment will temporarily make Kafka unavailable while events continue to accumulate in the durable outbox.
+Processing history.
 
-The engine should recover once the broker becomes available again.
+4.5 Worker Heartbeats
 
-### Database Failure
+Workers periodically report their operational state.
 
-Database connectivity interruptions will be introduced to observe how the polling and recovery logic behaves.
+The heartbeat registry tracks information such as:
 
----
+Worker ID.
 
-# Verification
+Instance ID.
 
-Every experiment should produce measurable results.
+Running or stopped status.
 
-The verifier will compare:
+Last heartbeat timestamp.
 
-```text
-Expected Events
-       â”‚
-       â–¼
-Database / Workload Record
-       â”‚
-       â”‚
-       â–¼
-Actual Kafka Stream
-       â”‚
-       â–¼
-Invariant Checks
-```
+Last successful publication.
 
-The main invariants are:
+Published event count.
 
-| Invariant        | What it checks                                         |
-| ---------------- | ------------------------------------------------------ |
-| Completeness     | No expected event disappears from the resulting stream |
-| Ordering         | Events for the same aggregate remain in sequence       |
-| Duplicate replay | Measures repeated deliveries during recovery           |
-| DLQ isolation    | Poison events do not block unrelated events            |
-| Recovery         | Measures how quickly normal processing resumes         |
+Failed event count.
 
----
+Stale claim count.
 
-# Experiment Report
+Last reported error.
 
-Actual benchmark values will be generated by the project.
+5. Reliability Mechanisms
 
-The final report will follow a format similar to:
+The project implements several mechanisms intended to improve reliability in asynchronous event processing.
 
-```text
-============================================================
-                 LYAPUNOV EXPERIMENT REPORT
-============================================================
+Mechanism
 
-Workload
-------------------------------------------------------------
-Events generated:          <measured>
-Events committed:          <measured>
-Events delivered:          <measured>
+Purpose
 
-Invariant Verification
-------------------------------------------------------------
-Missing events:            <measured>
-Ordering violations:      <measured>
-Duplicate deliveries:     <measured>
-DLQ events:                <measured>
+Transactional outbox
 
-Fault Injection
-------------------------------------------------------------
-Process failures:          <measured>
-Network failures:          <measured>
-Broker failures:           <measured>
+Persist events before asynchronous delivery
 
-Recovery
-------------------------------------------------------------
-Recovery time:             <measured>
-Peak throughput:           <measured>
-Fault-state throughput:    <measured>
+Event sequence allocation
 
-============================================================
-```
+Maintain aggregate-level sequence information
 
-No benchmark number will be included in the documentation until it has actually been measured.
+Worker leases
 
----
+Provide time-limited ownership of claimed events
 
-# Technology Stack
+Claim-token fencing
 
-| Component           | Technology              |
-| ------------------- | ----------------------- |
-| Language            | Java 21                 |
-| Database            | PostgreSQL 16+          |
-| Message Broker      | Apache Kafka 3.7+       |
-| Containers          | Docker / Docker Compose |
-| Systems Tooling     | Linux                   |
-| Build               | Maven Wrapper           |
-| Unit Testing        | JUnit 5                 |
-| Integration Testing | Testcontainers          |
-| Version Control     | Git                     |
+Prevent stale claims from incorrectly updating event state
 
----
+Retry scheduling
 
-# Project Structure
+Retry unsuccessful deliveries
 
-The repository will evolve toward a structure similar to:
+Failure fingerprinting
 
-```text
-lyapunov/
-â”‚
-â”œâ”€â”€ src/
-â”‚   â”œâ”€â”€ main/
-â”‚   â”‚   â””â”€â”€ java/
-â”‚   â”‚       â””â”€â”€ com/
-â”‚   â”‚           â””â”€â”€ lyapunov/
-â”‚   â”‚
-â”‚   â””â”€â”€ test/
-â”‚       â””â”€â”€ java/
-â”‚           â””â”€â”€ com/
-â”‚               â””â”€â”€ lyapunov/
-â”‚
-â”œâ”€â”€ docker/
-â”‚
-â”œâ”€â”€ scripts/
-â”‚   â”œâ”€â”€ chaos/
-â”‚   â””â”€â”€ benchmark/
-â”‚
-â”œâ”€â”€ docs/
-â”‚   â”œâ”€â”€ architecture/
-â”‚   â””â”€â”€ experiments/
-â”‚
-â”œâ”€â”€ pom.xml
-â”œâ”€â”€ README.md
-â””â”€â”€ .gitignore
-```
+Persist deterministic failure classification information
 
-Directories and components will be added as they become part of the implementation.
+Consumer inbox
 
----
+Detect duplicate event processing
 
-# Current Implementation
+Consumer dead letters
 
-LYAPUNOV is under active development. The current implementation work focuses on
-building the durable event foundation and independently checking event correctness.
+Persist messages that cannot be processed because of permanent metadata validation failures
 
-### Implemented foundation
+Event history
 
-- Java project with Maven Wrapper.
-- Docker Compose configuration for PostgreSQL and Apache Kafka.
-- PostgreSQL outbox event model and repository.
-- Event verification logic with unit tests.
-- Aggregate-key collision protection in the verifier.
+Maintain a record of processing activity
 
-### Current engineering priorities
+Worker heartbeats
 
-- Strengthen per-aggregate event ordering guarantees.
-- Validate fault-injection experiments and their generated reports.
-- Expand reliability testing and recovery scenarios.
-- Verify database and broker integration in a working Docker environment.
+Track worker availability and activity
 
-### Reliability principle
+Delivery Semantics
 
-A successful publish operation alone does not prove that an event stream is correct.
-LYAPUNOV aims to verify completeness, duplicate delivery, and ordering independently.
+LYAPUNOV uses an at-least-once delivery approach.
 
-Benchmark results will be documented only after they have been measured and validated.
+This means a message can be delivered again when a failure occurs before the system records the corresponding acknowledgement.
 
----
-# Development Roadmap
+The consumer inbox provides a mechanism for identifying repeated events.
 
-### Phase 1 â€” Foundation
+The goal is to make repeated delivery safe for consumers that use the inbox processing contract.
 
-* [x] Project concept and architecture
-* [ ] Java 21 Maven project
-* [ ] Maven Wrapper
-* [ ] Docker Compose environment
-* [ ] PostgreSQL setup
-* [ ] Kafka setup
+Important: At-least-once delivery and idempotent processing do not automatically guarantee exactly-once execution of arbitrary external business side effects.
 
-### Phase 2 â€” Event Engine
+Ordering
 
-* [ ] Outbox schema
-* [ ] Event persistence
-* [ ] Basic polling
-* [ ] Kafka producer
-* [ ] Kafka acknowledgements
-* [ ] Event completion handling
+Events contain aggregate-level sequence numbers.
 
-### Phase 3 â€” Reliability
+The outbox repository manages sequence allocation and worker-side claiming logic to support ordered event processing.
 
-* [ ] Concurrent workers
-* [ ] `SKIP LOCKED`
-* [ ] Worker leases
-* [ ] Retry policy
-* [ ] Exponential backoff
-* [ ] Per-aggregate ordering
-* [ ] Dead-Letter Queue
+The verification component also checks sequence progression for individual aggregates.
 
-### Phase 4 â€” Verification
+End-to-end ordering guarantees across all broker retry and recovery scenarios remain an area of further validation.
 
-* [ ] Workload generator
-* [ ] Independent Kafka consumer
-* [ ] Sequence tracking
-* [ ] Missing-event detection
-* [ ] Duplicate detection
-* [ ] Ordering verification
-* [ ] Recovery-time measurement
+6. Database Design
 
-### Phase 5 â€” Chaos Engineering
+LYAPUNOV uses PostgreSQL for durable event state and operational metadata.
 
-* [ ] Process crash injection
-* [ ] Network failure injection
-* [ ] Kafka failure scenarios
-* [ ] PostgreSQL failure scenarios
-* [ ] Poison-event experiments
-* [ ] Automated experiment runs
+Main Tables
 
-### Phase 6 â€” Benchmarking
+Table
 
-* [ ] Throughput benchmarks
-* [ ] Latency measurements
-* [ ] Recovery measurements
-* [ ] Duplicate-replay analysis
-* [ ] Reproducible experiment reports
+Responsibility
 
----
+outbox_events
 
-# Engineering Goals
+Stores pending, claimed, published and dead-letter event records
 
-LYAPUNOV is being built around a few simple principles:
+event_history
 
-### Correctness before performance
+Stores event lifecycle and processing history
 
-A fast event system that loses or reorders data is not useful.
+worker_heartbeats
 
-### Failures are test cases
+Stores worker identity, status and heartbeat counters
 
-Crashes, network interruptions, and broker failures are treated as part of the system's operating environment.
+consumer_inbox
 
-### Measure instead of assume
+Stores consumer-side event deduplication records
 
-Reliability claims should come from reproducible experiments rather than assumptions.
+consumer_dead_letters
 
-### Keep verification independent
+Stores consumer messages that fail permanent metadata validation
 
-The component responsible for delivering events should not be the only component deciding whether delivery was correct.
+The repository includes SQL schema definitions and database changes for the outbox, event history, worker heartbeats, consumer inbox and consumer dead-letter storage.
 
-### Start simple
+Important Database Concepts
 
-The first version focuses on a well-defined PostgreSQL â†’ Kafka event pipeline before introducing unnecessary distributed complexity.
+UUID-based event identity.
 
----
+Aggregate-level sequence numbers.
 
-# Why This Project?
+PostgreSQL JSONB payload storage.
 
-Most event-driven systems are evaluated on their happy path.
+Database uniqueness constraints.
 
-LYAPUNOV focuses on the harder question:
+Indexed event polling.
 
-> **What happens to event correctness when the system is under failure?**
+Time-based retry scheduling.
 
-The project is an attempt to answer that question with an actual implementation, controlled failures, independent verification, and measurable results.
+Claim ownership and lease expiry.
 
----
+Durable consumer deduplication.
 
-# Status
+7. REST API
 
-**Early development**
+LYAPUNOV contains HTTP API implementations for health checks and reliability operations.
 
-The repository currently contains the project foundation. Implementation, experiments, and benchmark results will be added incrementally.
+Health API
 
----
+The health API exposes:
 
-## License 
+Method
 
-License information will be added with the first open-source release.
+Endpoint
 
+Purpose
 
+GET
 
+/api/v1/health
 
+Overall health information
 
----
+GET
 
-## Current Implementation Status
+/api/v1/health/live
 
-LYAPUNOV is being developed incrementally, with correctness and recoverability as primary engineering goals.
+Liveness check
 
-The current foundation includes:
+GET
 
-- Java and Maven Wrapper project setup.
-- Docker Compose configuration for PostgreSQL and Apache Kafka.
-- PostgreSQL outbox event persistence and repository components.
-- Event verification logic with unit tests.
-- Aggregate-key collision protection in the verifier.
-- Initial fault-injection experiment reports.
+/api/v1/health/ready
 
-### Current Priorities
+Readiness check
 
-1. Validate per-aggregate ordering behavior.
-2. Improve the reliability of experiment generation and reporting.
-3. Expand recovery and failure-injection tests.
-4. Validate database and Kafka integration with Docker running.
+The health service evaluates configured health probes and returns structured JSON responses.
 
-Implementation status and benchmark claims should reflect verified code and test results, not planned functionality.
+Reliability API
+
+The reliability API implementation provides:
+
+Method
+
+Endpoint
+
+Purpose
+
+GET
+
+/health
+
+API and database health
+
+POST
+
+/api/v1/events
+
+Create an event in the outbox
+
+GET
+
+/api/v1/events/dead
+
+Retrieve dead-letter events
+
+GET
+
+/api/v1/workers
+
+Retrieve registered worker information
+
+Example Event Request
+
+POST /api/v1/events
+Content-Type: application/json
+
+{
+  "aggregateType": "ORDER",
+  "aggregateId": "order-1001",
+  "eventType": "ORDER_CREATED",
+  "payload": {
+    "customerId": "customer-101",
+    "amount": 2500
+  }
+}
+
+The API validates the request and persists the event through the outbox repository.
+
+Runtime note: The Docker Compose stack currently starts the health API on port 8080. The separate reliability API implementation is available in the source code; its event and worker endpoints require that API server to be running.
+
+8. Command-Line Interface
+
+LYAPUNOV includes a unified command-line interface built using Picocli.
+
+The CLI is intended to provide a convenient operational interface without requiring users to interact directly with database tables.
+
+Available Commands
+
+lyapunov
+│
+├── status
+│
+├── workers
+│   └── list
+│
+└── events
+    ├── create
+    └── dead
+
+Examples
+
+Display help:
+
+lyapunov --help
+
+Check API status:
+
+lyapunov status
+
+List registered workers:
+
+lyapunov workers list
+
+Create an event:
+
+lyapunov events create \
+  --aggregate-type ORDER \
+  --aggregate-id order-1001 \
+  --event-type ORDER_CREATED \
+  --payload '{"customerId":"customer-101","amount":2500}'
+
+List dead-letter events:
+
+lyapunov events dead --limit 50 --offset 0
+
+Configure the API base URL:
+
+lyapunov --api-url http://127.0.0.1:8081 status
+
+Alternatively, configure:
+
+LYAPUNOV_API_URL=http://127.0.0.1:8081
+
+The CLI currently defaults to http://127.0.0.1:8081.
+
+The API server it connects to must expose the corresponding reliability endpoints.
+
+9. Fault Injection and Verification
+
+A distributed system should not only implement reliability mechanisms; its behaviour should also be testable.
+
+LYAPUNOV contains a deterministic fault-verification component.
+
+Supported Simulated Faults
+
+Fault
+
+Behaviour
+
+DROP
+
+Removes an event from the observed stream
+
+DUPLICATE
+
+Inserts a repeated event
+
+REORDER
+
+Changes the relative order of adjacent events
+
+Deterministic Experiments
+
+Experiments accept a seed value.
+
+Using the same input and seed makes the simulated fault reproducible.
+
+For example, a DROP experiment can be repeated with the same seed to reproduce the same event removal.
+
+Verification Metrics
+
+The event verifier evaluates:
+
+Expected event count.
+
+Observed event count.
+
+Missing event IDs.
+
+Duplicate event IDs.
+
+Unexpected event IDs.
+
+Aggregate-level ordering violations.
+
+Experiment Reports
+
+The experiment runner supports structured JSON reports containing information such as:
+
+Experiment type.
+
+Random seed.
+
+Source revision.
+
+Requested event count.
+
+Expected and observed counts.
+
+Missing events.
+
+Duplicate events.
+
+Ordering violations.
+
+Reliability result.
+
+The repository also contains experiment replay, comparison and regression-gate components.
+
+Scope clarification: The existing DROP, DUPLICATE and REORDER fault injector operates on event streams in the verification harness. It should not be confused with completed real infrastructure fault injection, such as terminating a running Kafka broker, interrupting network connectivity or crashing PostgreSQL.
+
+Infrastructure-level crash-and-recovery experiments are part of the ongoing validation work.
+
+10. Monitoring and Observability
+
+LYAPUNOV includes a monitoring stack built around Prometheus and Grafana.
+
+Components
+
+Component
+
+Purpose
+
+Default Port
+
+PostgreSQL
+
+Durable event storage
+
+5432
+
+Apache Kafka
+
+Event messaging
+
+9092
+
+Health API
+
+Health and readiness information
+
+8080
+
+Prometheus
+
+Metrics collection
+
+9090
+
+Grafana
+
+Metrics visualization
+
+3000
+
+Node Exporter
+
+Prometheus textfile metric exposure
+
+9100
+
+Worker Metrics
+
+The worker metrics formatter exports Prometheus-compatible metrics, including:
+
+lyapunov_worker_up
+lyapunov_worker_stale
+lyapunov_worker_published_total
+lyapunov_worker_failed_total
+lyapunov_worker_stale_claims_total
+lyapunov_worker_last_seen_timestamp_seconds
+lyapunov_worker_last_successful_publish_timestamp_seconds
+lyapunov_worker_started_timestamp_seconds
+
+These metrics help inspect worker availability, heartbeat freshness and publication activity.
+
+11. Technology Stack
+
+Technology
+
+Usage
+
+Java 21
+
+Core application and reliability logic
+
+Apache Kafka 3.7
+
+Distributed event messaging
+
+PostgreSQL 16
+
+Durable event and consumer state
+
+JDBC
+
+Database interaction
+
+HikariCP
+
+Database connection pooling
+
+Picocli
+
+Command-line interface
+
+Jackson
+
+JSON serialization and deserialization
+
+Maven
+
+Build and dependency management
+
+JUnit 5
+
+Automated testing
+
+Testcontainers
+
+Container-based integration testing dependencies
+
+Docker Compose
+
+Local infrastructure orchestration
+
+Prometheus
+
+Metrics collection
+
+Grafana
+
+Monitoring dashboards
+
+Node Exporter
+
+Metrics exposure
+
+12. Getting Started
+
+Prerequisites
+
+Install:
+
+Java Development Kit 21
+
+Docker Desktop or Docker Engine
+
+Docker Compose
+
+Git
+
+1. Clone the Repository
+
+git clone https://github.com/bagichethan-decode/LYAPUNOV.git
+
+cd LYAPUNOV
+
+2. Start the Infrastructure
+
+docker compose up --build -d
+
+This starts the configured local services, including:
+
+PostgreSQL
+
+Apache Kafka
+
+Outbox relay worker
+
+Health API
+
+Worker metrics updater
+
+Prometheus
+
+Grafana
+
+Node Exporter
+
+3. Check Running Containers
+
+docker compose ps
+
+4. Inspect Application Health
+
+curl http://localhost:8080/api/v1/health
+
+Liveness:
+
+curl http://localhost:8080/api/v1/health/live
+
+Readiness:
+
+curl http://localhost:8080/api/v1/health/ready
+
+5. Access Monitoring
+
+Prometheus:
+
+http://localhost:9090
+
+Grafana:
+
+http://localhost:3000
+
+The Compose configuration provides development defaults for Grafana credentials. Change these before exposing the environment beyond a trusted local machine.
+
+6. Stop the Infrastructure
+
+docker compose down
+
+To remove the persistent Docker volumes as well:
+
+docker compose down -v
+
+Warning: Removing volumes deletes the persisted local database, Kafka and monitoring data.
+
+13. Build and Test
+
+LYAPUNOV uses Maven and Java 21.
+
+Build and Run the Test Suite
+
+Linux / macOS:
+
+./mvnw clean verify
+
+Windows:
+
+.\mvnw.cmd clean verify
+
+Package the Application
+
+./mvnw clean package
+
+Windows:
+
+.\mvnw.cmd clean package
+
+The Maven Shade configuration creates an executable, dependency-bundled CLI JAR.
+
+The generated artifact follows this naming pattern:
+
+target/lyapunov-0.1.0-SNAPSHOT-all.jar
+
+Inspect CLI Help
+
+java -jar target/lyapunov-0.1.0-SNAPSHOT-all.jar --help
+
+Continuous Integration
+
+The repository includes a GitHub Actions workflow that:
+
+Checks out the repository.
+
+Configures Java 21.
+
+Enables Maven dependency caching.
+
+Runs the Maven verification lifecycle.
+
+Workflow:
+
+.github/workflows/ci.yml
+
+The live CI badge at the top of this README reflects the current workflow status.
+
+14. Project Structure
+
+LYAPUNOV/
+│
+├── .github/
+│   └── workflows/
+│       └── ci.yml
+│
+├── docker/
+│   ├── grafana/
+│   ├── prometheus/
+│   ├── migrations/
+│   └── init.sql
+│
+├── scripts/
+│   ├── install-lyapunov.ps1
+│   └── lyapunov.cmd
+│
+├── src/
+│   ├── main/
+│   │   ├── java/com/lyapunov/
+│   │   │   ├── api/
+│   │   │   ├── benchmark/
+│   │   │   ├── cli/
+│   │   │   ├── failure/
+│   │   │   ├── health/
+│   │   │   ├── inbox/
+│   │   │   ├── metrics/
+│   │   │   ├── model/
+│   │   │   ├── repository/
+│   │   │   ├── verifier/
+│   │   │   └── worker/
+│   │   │
+│   │   └── resources/
+│   │       └── db/migration/
+│   │
+│   └── test/
+│       └── java/com/lyapunov/
+│
+├── docker-compose.yml
+├── Dockerfile
+├── mvnw
+├── mvnw.cmd
+└── pom.xml
+
+15. Current Implementation Status
+
+The following reflects the implementation present in the repository, not a claim that every component has passed a complete production-style end-to-end validation.
+
+Component
+
+Implementation status
+
+PostgreSQL transactional outbox
+
+Implemented
+
+Event history
+
+Implemented
+
+Aggregate sequence allocation
+
+Implemented
+
+Worker claim and lease handling
+
+Implemented
+
+Claim-token fencing
+
+Implemented
+
+Retry scheduling
+
+Implemented
+
+Failure fingerprinting
+
+Implemented
+
+Kafka event publisher
+
+Implemented
+
+Consumer inbox
+
+Implemented
+
+Consumer deduplication
+
+Implemented
+
+Consumer dead-letter storage
+
+Implemented
+
+Worker heartbeat registry
+
+Implemented
+
+Health API
+
+Implemented
+
+Reliability REST API
+
+Implemented
+
+Unified Picocli CLI
+
+Implemented
+
+Worker metrics exporter
+
+Implemented
+
+Prometheus and Grafana configuration
+
+Implemented
+
+Deterministic DROP/DUPLICATE/REORDER experiments
+
+Implemented
+
+Event verification and experiment reports
+
+Implemented
+
+Experiment comparison and regression components
+
+Implemented
+
+Full infrastructure crash-recovery demonstration
+
+Pending validation
+
+End-to-end ordering under broker retry and recovery
+
+Further validation required
+
+Production security and deployment hardening
+
+Pending
+
+16. Engineering Roadmap
+
+The next development priorities are focused on proving reliability, not simply adding more features.
+
+Phase 1 — Verification and Stability
+
+Resolve outstanding CI test failures.
+
+Run the complete Maven verification suite.
+
+Validate the API and CLI against the running infrastructure.
+
+Verify database and Kafka integration.
+
+Phase 2 — End-to-End Failure Demonstration
+
+Generate a known set of events.
+
+Record the expected event identities and sequence numbers.
+
+Interrupt a running relay worker during processing.
+
+Restart the worker.
+
+Verify event recovery.
+
+Measure missing events, duplicate observations and ordering violations.
+
+Save the results as a reproducible experiment report.
+
+Phase 3 — Reliability Validation
+
+Test worker lease expiry and stale claim handling.
+
+Validate aggregate ordering during retries.
+
+Test consumer redelivery and inbox deduplication.
+
+Investigate broker and database failure scenarios.
+
+Add measured throughput and recovery benchmarks.
+
+Phase 4 — Developer Experience
+
+Improve installation and configuration documentation.
+
+Expand CLI operational commands.
+
+Add reproducible demonstrations.
+
+Improve monitoring and operational documentation.
+
+Phase 5 — Future Extensions
+
+Potential future directions include:
+
+Java SDK.
+
+Additional developer integrations.
+
+Advanced reliability experiments.
+
+More extensive deployment and security support.
+
+Design Philosophy
+
+LYAPUNOV is built around a simple engineering principle:
+
+Distributed systems should not merely attempt to deliver events. They should make failures observable, recovery controlled and reliability measurable.
+
+The project explores practical distributed systems concepts through implementation, testing, fault verification and operational tooling.
+
+Repository
+
+GitHub: https://github.com/bagichethan-decode/LYAPUNOV
+
+Primary language: Java
+
+Build system: Maven
+
+Project type: Distributed systems / Event-driven architecture / Reliability engineering
+
+LYAPUNOV — Engineering reliable event delivery through controlled processing, recovery and verification.
