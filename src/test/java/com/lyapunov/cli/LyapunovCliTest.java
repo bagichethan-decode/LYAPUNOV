@@ -275,7 +275,7 @@ class LyapunovCliTest {
                 "--api-url", url, "workers", "list"
             );
 
-            assertEquals("/", requestedPath.get());
+            assertEquals("/api/v1/workers", requestedPath.get());
             assertTrue(output.contains("\"workers\""));
             assertTrue(output.contains("\"count\""));
             assertTrue(output.contains("relay-1"));
@@ -286,3 +286,4 @@ class LyapunovCliTest {
         }
     }
 }
+
