@@ -231,4 +231,58 @@ class LyapunovCliTest {
         } finally {
             server.stop(0);
         }
-    }}
+    }
+    @Test
+    void workersListCommandCallsApiEndpoint() throws Exception {
+        HttpServer server = HttpServer.create(
+            new InetSocketAddress("127.0.0.1", 0), 0
+        );
+
+        AtomicReference<String> requestedPath = new AtomicReference<>();
+
+        server.createContext("/api/v1/workers", exchange -> {
+            requestedPath.set(exchange.getRequestURI().toString());
+
+            byte[] body = """
+                {
+                  "count": 1,
+                  "workers": [
+                    {
+                      "workerId": "relay-1",
+                      "status": "RUNNING",
+                      "publishedCount": 25,
+                      "failedCount": 0
+                    }
+                  ]
+                }
+                """.getBytes(StandardCharsets.UTF_8);
+
+            exchange.getResponseHeaders().set(
+                "Content-Type", "application/json"
+            );
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+
+        server.start();
+
+        try {
+            String url = "http://127.0.0.1:" +
+                server.getAddress().getPort();
+
+            String output = executeWithCapturedStdout(
+                "--api-url", url, "workers", "list"
+            );
+
+            assertEquals("/", requestedPath.get());
+            assertTrue(output.contains("\"workers\""));
+            assertTrue(output.contains("\"count\""));
+            assertTrue(output.contains("relay-1"));
+            assertTrue(output.contains("RUNNING"));
+            assertTrue(output.contains("publishedCount"));
+        } finally {
+            server.stop(0);
+        }
+    }
+}
