@@ -4,4 +4,10 @@ target/
 *.iml
 .vscode/
 *.log
+*.log.*
+*.bak
+*.bak-*
+*.bak.*
+.env
+.env.*
 .DS_Store

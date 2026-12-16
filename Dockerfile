@@ -5,6 +5,7 @@ WORKDIR /workspace
 
 COPY pom.xml .
 COPY src ./src
+COPY docker/init.sql ./docker/init.sql
 
 RUN mvn -B -DskipTests package dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=/app/dependency
 

@@ -1,6 +1,6 @@
 # Health Checks and Readiness
 
-Batch 09 adds a command-line health probe for the LYAPUNOV runtime dependencies.
+LYAPUNOV provides a command-line health probe (`HealthCheckCli`), the Health API (`HealthApiCli`, Compose service `api`, port 8080) and a container readiness probe (`ApiHealthcheckCli`) for the runtime dependencies.
 
 ## Run
 

@@ -4,6 +4,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Objects;
 import java.util.UUID;
@@ -18,6 +19,33 @@ public final class JdbcInboxProcessor {
     private static final String MARK_SQL = """
             UPDATE consumer_inbox SET processed_at = CURRENT_TIMESTAMP
              WHERE consumer_name = ? AND event_id = ? AND processed_at IS NULL
+            """;
+    private static final String DEAD_LETTER_UPSERT_SQL = """
+            INSERT INTO consumer_dead_letters (
+                consumer_name,
+                topic,
+                partition_id,
+                message_offset,
+                record_key,
+                record_value,
+                error_type,
+                error_message,
+                attempts,
+                created_at,
+                last_attempt_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+            ON CONFLICT (
+                consumer_name,
+                topic,
+                partition_id,
+                message_offset
+            ) DO UPDATE SET
+                error_type = EXCLUDED.error_type,
+                error_message = EXCLUDED.error_message,
+                attempts = consumer_dead_letters.attempts + 1,
+                last_attempt_at = CURRENT_TIMESTAMP
+            RETURNING attempts
             """;
     private final DataSource dataSource;
 
@@ -67,9 +95,25 @@ public final class JdbcInboxProcessor {
 
     /**
      * Durably records a permanently invalid Kafka message.
-     * The unique topic/partition/offset key makes retries idempotent.
+     * The unique topic/partition/offset key makes retries idempotent:
+     * repeated calls update the same row instead of inserting a duplicate.
      */
     public void recordDeadLetter(
+        String consumerName,
+        ConsumerRecord<String, String> record,
+        Exception failure
+    ) throws SQLException {
+        recordFailedAttempt(consumerName, record, failure);
+    }
+
+    /**
+     * Records one failed delivery attempt for a Kafka record and returns the
+     * durable attempt count for that {@code (consumer, topic, partition, offset)}.
+     *
+     * <p>The count survives consumer restarts, so poison-pill protection is
+     * bounded by total attempts rather than attempts in one process lifetime.
+     */
+    public int recordFailedAttempt(
         String consumerName,
         ConsumerRecord<String, String> record,
         Exception failure
@@ -79,28 +123,8 @@ public final class JdbcInboxProcessor {
         Objects.requireNonNull(record, "record must not be null");
         Objects.requireNonNull(failure, "failure must not be null");
 
-        String sql = """
-            INSERT INTO consumer_dead_letters (
-                consumer_name,
-                topic,
-                partition_id,
-                message_offset,
-                record_key,
-                record_value,
-                error_type,
-                error_message
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT (
-                consumer_name,
-                topic,
-                partition_id,
-                message_offset
-            ) DO NOTHING
-            """;
-
         try (Connection connection = dataSource.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
+             PreparedStatement statement = connection.prepareStatement(DEAD_LETTER_UPSERT_SQL)) {
 
             statement.setString(1, consumerName);
             statement.setString(2, record.topic());
@@ -111,7 +135,12 @@ public final class JdbcInboxProcessor {
             statement.setString(7, failure.getClass().getName());
             statement.setString(8, failure.getMessage());
 
-            statement.executeUpdate();
+            try (ResultSet result = statement.executeQuery()) {
+                if (!result.next()) {
+                    throw new SQLException("Dead-letter upsert returned no attempt count");
+                }
+                return result.getInt(1);
+            }
         }
-    }}
-
+    }
+}

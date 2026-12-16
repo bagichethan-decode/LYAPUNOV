@@ -115,6 +115,52 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+
+  consumer:
+    image: lyapunov:local
+    container_name: lyapunov-consumer
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      JAVA_MAIN_CLASS: com.lyapunov.cli.KafkaInboxConsumerCli
+      LYAPUNOV_JDBC_URL: jdbc:postgresql://postgres:5432/lyapunov
+      LYAPUNOV_DB_USER: lyapunov
+      LYAPUNOV_DB_PASSWORD: ${POSTGRES_PASSWORD:-password}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      LYAPUNOV_KAFKA_TOPIC: lyapunov.events
+      LYAPUNOV_CONSUMER_GROUP_ID: lyapunov-consumer
+      LYAPUNOV_CONSUMER_NAME: lyapunov-consumer
+      LYAPUNOV_CONSUMER_POLL_TIMEOUT_MS: 1000
+      LYAPUNOV_CONSUMER_FAILURE_BACKOFF_MS: 1000
+      LYAPUNOV_CONSUMER_MAX_BUSINESS_ATTEMPTS: 5
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  reliability-api:
+    image: lyapunov:local
+    container_name: lyapunov-reliability-api
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      JAVA_MAIN_CLASS: com.lyapunov.api.ReliabilityApiServer
+      LYAPUNOV_API_HOST: 0.0.0.0
+      LYAPUNOV_API_PORT: 8081
+      LYAPUNOV_JDBC_URL: jdbc:postgresql://postgres:5432/lyapunov
+      LYAPUNOV_DB_USER: lyapunov
+      LYAPUNOV_DB_PASSWORD: ${POSTGRES_PASSWORD:-password}
+    ports:
+      - "127.0.0.1:8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     image: lyapunov:local
     container_name: lyapunov-api

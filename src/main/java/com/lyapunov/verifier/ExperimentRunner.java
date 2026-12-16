@@ -292,6 +292,9 @@ public class ExperimentRunner {
 
             System.out.println("=== LYAPUNOV EXPERIMENT ===");
             System.out.println(
+                    "Mode              : deterministic in-memory simulation (no Kafka/PostgreSQL)"
+            );
+            System.out.println(
                     "Schema version    : " + result.schemaVersion()
             );
             System.out.println(

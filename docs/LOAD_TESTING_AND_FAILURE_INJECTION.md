@@ -2,7 +2,7 @@
 
 ## Scope
 
-`InboxLoadBenchmark` measures concurrent PostgreSQL insert throughput and transaction latency against an isolated `lyapunov_benchmark_events` table. It does not claim to measure end-to-end Kafka delivery, relay throughput, or consumer acknowledgement latency. Those require the real Kafka consumer integration and will be measured separately once that path is wired.
+`InboxLoadBenchmark` measures concurrent PostgreSQL insert throughput and transaction latency against an isolated `lyapunov_benchmark_events` table. It does not claim to measure end-to-end Kafka delivery, relay throughput, or consumer acknowledgement latency. The real consumer path is now wired (`KafkaInboxConsumerCli` / Compose `consumer` service), but end-to-end throughput is not measured by this database-only benchmark.
 
 The benchmark table is separate from the production outbox and consumer inbox tables. Each run receives a UUID `run_id`, allowing results to be inspected and removed independently.
 

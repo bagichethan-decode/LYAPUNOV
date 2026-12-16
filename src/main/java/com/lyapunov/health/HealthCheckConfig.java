@@ -27,7 +27,10 @@ public record HealthCheckConfig(
 
     public static HealthCheckConfig fromEnvironment() {
         return new HealthCheckConfig(
-                env("LYAPUNOV_JDBC_URL", "jdbc:postgresql://localhost:5432/lyapunov"),
+                com.lyapunov.config.Env.get(
+                        System.getenv(),
+                        "LYAPUNOV_JDBC_URL",
+                        env("LYAPUNOV_DB_URL", "jdbc:postgresql://localhost:5432/lyapunov")),
                 env("LYAPUNOV_DB_USER", "postgres"),
                 env("LYAPUNOV_DB_PASSWORD", "postgres"),
                 env("LYAPUNOV_KAFKA_HOST", "localhost"),

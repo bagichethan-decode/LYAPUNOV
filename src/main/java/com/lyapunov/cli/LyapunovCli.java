@@ -20,7 +20,7 @@ import java.util.concurrent.Callable;
 @Command(
     name = "lyapunov",
     mixinStandardHelpOptions = true,
-    version = "LYAPUNOV 1.0.0",
+    versionProvider = LyapunovVersionProvider.class,
     description = "Distributed event reliability command-line interface.",
     subcommands = {
         LyapunovCli.StatusCommand.class,

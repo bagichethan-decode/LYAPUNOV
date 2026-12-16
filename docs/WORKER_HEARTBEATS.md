@@ -48,6 +48,7 @@ when its `last_seen_at` is older than the configured threshold.
   null clears it.
 - A heartbeat proves only that a process reported recently. It does not prove
   Kafka is healthy or that its counters are independently verified.
-- This batch provides the persistence API and operator CLI. The next integration
-  step is wiring the repository into the worker bootstrap so the process emits
-  heartbeats automatically rather than relying on an external caller.
+- `OutboxRelayWorkerCli` (the Docker Compose `worker` service) wires
+  `WorkerHeartbeatRepository` into `OutboxRelayWorker`, so the relay process
+  emits heartbeats automatically every
+  `LYAPUNOV_WORKER_HEARTBEAT_SECONDS` (default 10s).

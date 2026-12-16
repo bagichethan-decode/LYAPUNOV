@@ -1,5 +1,18 @@
 # Dead-letter queue operations
 
+LYAPUNOV has two dead-letter stores:
+
+1. **Outbox dead events** (`outbox_events` with status `DEAD`): events the relay
+   worker could not publish to Kafka after `LYAPUNOV_WORKER_MAX_RETRIES`.
+2. **Consumer dead letters** (`consumer_dead_letters`): Kafka records whose
+   metadata is permanently invalid or whose business processing failed
+   `LYAPUNOV_CONSUMER_MAX_BUSINESS_ATTEMPTS` times. The table records
+   `consumer_name`, `topic`, `partition_id`, `message_offset`, `attempts`,
+   `error_type`, `error_message`, and timestamps. The consumer service handles
+   these automatically; there is no operator CLI to replay them yet.
+
+The rest of this document covers operator actions for outbox dead events.
+
 LYAPUNOV stores terminal delivery failures in `outbox_events` with status `DEAD`.
 Legacy rows with status `FAILED` are also visible to the operator listing command.
 

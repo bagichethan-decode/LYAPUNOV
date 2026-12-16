@@ -5,5 +5,12 @@
 target
 *.log
 *.tmp
+*.pdf
+*.ps1
+*.bak*
 .env
 .env.*
+docs
+reports
+.github
+scripts/legacy

@@ -46,7 +46,10 @@ class LyapunovCliTest {
         int exitCode = commandLine(output, errors).execute("--version");
 
         assertEquals(0, exitCode);
-        assertTrue(output.toString(StandardCharsets.UTF_8).contains("1.0.0"));
+        assertTrue(
+            output.toString(StandardCharsets.UTF_8).contains("LYAPUNOV 0.1.0-SNAPSHOT"),
+            "CLI version must match the pom.xml version (0.1.0-SNAPSHOT)"
+        );
     }
 
     @Test

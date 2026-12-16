@@ -1,80 +1,102 @@
 package com.lyapunov.verifier;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.serialization.StringDeserializer;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Properties;
 
+/**
+ * Observes live LYAPUNOV events from Kafka.
+ *
+ * <p>{@code KafkaEventPublisher} writes event metadata into Kafka record
+ * headers ({@code lyapunov-event-id}, {@code lyapunov-aggregate-type},
+ * {@code lyapunov-aggregate-id}, {@code lyapunov-sequence}) and sends the
+ * business payload as the record value. This observer reads that metadata from
+ * the headers; the record value is an arbitrary application payload and is not
+ * expected to contain an event envelope.
+ */
 public class KafkaEventObserver implements AutoCloseable {
 
-    private final KafkaConsumer<String, String> consumer;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    public static final String EVENT_ID_HEADER = "lyapunov-event-id";
+    public static final String AGGREGATE_TYPE_HEADER = "lyapunov-aggregate-type";
+    public static final String AGGREGATE_ID_HEADER = "lyapunov-aggregate-id";
+    public static final String SEQUENCE_HEADER = "lyapunov-sequence";
+
+    private final Consumer<String, String> consumer;
 
     public KafkaEventObserver(
             String bootstrapServers,
             String groupId,
             String topic) {
+        this(createConsumer(bootstrapServers, groupId), topic);
+    }
+
+    KafkaEventObserver(Consumer<String, String> consumer, String topic) {
+        this.consumer = Objects.requireNonNull(consumer, "consumer must not be null");
+        if (topic == null || topic.isBlank()) {
+            throw new IllegalArgumentException("topic must not be blank");
+        }
+        this.consumer.subscribe(List.of(topic));
+    }
+
+    private static Consumer<String, String> createConsumer(
+            String bootstrapServers,
+            String groupId) {
+        if (bootstrapServers == null || bootstrapServers.isBlank()) {
+            throw new IllegalArgumentException("bootstrapServers must not be blank");
+        }
+        if (groupId == null || groupId.isBlank()) {
+            throw new IllegalArgumentException("groupId must not be blank");
+        }
 
         Properties properties = new Properties();
-
-        properties.put(
-                ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG,
-                bootstrapServers
-        );
-
-        properties.put(
-                ConsumerConfig.GROUP_ID_CONFIG,
-                groupId
-        );
-
+        properties.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
+        properties.put(ConsumerConfig.GROUP_ID_CONFIG, groupId);
         properties.put(
                 ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG,
                 StringDeserializer.class.getName()
         );
-
         properties.put(
                 ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG,
                 StringDeserializer.class.getName()
         );
-
-        properties.put(
-                ConsumerConfig.AUTO_OFFSET_RESET_CONFIG,
-                "earliest"
-        );
-
-        properties.put(
-                ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG,
-                "false"
-        );
-
-        consumer = new KafkaConsumer<>(properties);
-        consumer.subscribe(List.of(topic));
+        properties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        properties.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false");
+        return new KafkaConsumer<>(properties);
     }
 
     public List<EventVerifier.ObservedEvent> poll(
             int expectedCount,
             Duration timeout) {
 
-        List<EventVerifier.ObservedEvent> events = new ArrayList<>();
+        if (expectedCount < 0) {
+            throw new IllegalArgumentException("expectedCount must not be negative");
+        }
+        if (timeout == null || timeout.isNegative()) {
+            throw new IllegalArgumentException("timeout must be non-negative");
+        }
 
-        long deadline =
-                System.nanoTime() + timeout.toNanos();
+        List<EventVerifier.ObservedEvent> events = new ArrayList<>();
+        if (expectedCount == 0) {
+            return events;
+        }
+
+        long deadline = System.nanoTime() + timeout.toNanos();
 
         while (events.size() < expectedCount
                 && System.nanoTime() < deadline) {
 
             Duration remaining = Duration.ofNanos(
-                    Math.max(
-                            1,
-                            deadline - System.nanoTime()
-                    )
+                    Math.max(1, deadline - System.nanoTime())
             );
 
             Duration pollTimeout =
@@ -82,10 +104,8 @@ public class KafkaEventObserver implements AutoCloseable {
                             ? Duration.ofSeconds(1)
                             : remaining;
 
-            for (ConsumerRecord<String, String> record
-                    : consumer.poll(pollTimeout)) {
-
-                events.add(parse(record.value()));
+            for (ConsumerRecord<String, String> record : consumer.poll(pollTimeout)) {
+                events.add(parse(record));
 
                 if (events.size() >= expectedCount) {
                     break;
@@ -96,25 +116,59 @@ public class KafkaEventObserver implements AutoCloseable {
         return events;
     }
 
-    private EventVerifier.ObservedEvent parse(String payload) {
+    static EventVerifier.ObservedEvent parse(ConsumerRecord<String, String> record) {
+        Objects.requireNonNull(record, "record must not be null");
 
+        String eventId = requiredHeader(record, EVENT_ID_HEADER);
+        String aggregateType = requiredHeader(record, AGGREGATE_TYPE_HEADER);
+        String aggregateId = requiredHeader(record, AGGREGATE_ID_HEADER);
+        String sequenceRaw = requiredHeader(record, SEQUENCE_HEADER);
+
+        long sequenceNumber;
         try {
-            JsonNode json = objectMapper.readTree(payload);
-
-            return new EventVerifier.ObservedEvent(
-                    json.get("eventId").asText(),
-                    json.get("aggregateType").asText(),
-                    json.get("aggregateId").asText(),
-                    json.get("sequenceNumber").asLong()
-            );
-
-        } catch (Exception e) {
-
+            sequenceNumber = Long.parseLong(sequenceRaw);
+        } catch (NumberFormatException failure) {
             throw new IllegalArgumentException(
-                    "Invalid LYAPUNOV Kafka event: " + payload,
-                    e
+                    "Invalid LYAPUNOV Kafka event: " + SEQUENCE_HEADER
+                            + " is not a number: " + sequenceRaw,
+                    failure
             );
         }
+
+        try {
+            java.util.UUID.fromString(eventId);
+        } catch (IllegalArgumentException failure) {
+            throw new IllegalArgumentException(
+                    "Invalid LYAPUNOV Kafka event: " + EVENT_ID_HEADER
+                            + " is not a UUID: " + eventId,
+                    failure
+            );
+        }
+
+        return new EventVerifier.ObservedEvent(
+                eventId,
+                aggregateType,
+                aggregateId,
+                sequenceNumber
+        );
+    }
+
+    private static String requiredHeader(
+            ConsumerRecord<String, String> record,
+            String name) {
+        Header header = record.headers().lastHeader(name);
+        if (header == null || header.value() == null) {
+            throw new IllegalArgumentException(
+                    "Invalid LYAPUNOV Kafka event: missing Kafka header " + name
+            );
+        }
+        String value = new String(header.value(), StandardCharsets.UTF_8).trim();
+        if (value.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Invalid LYAPUNOV Kafka event: blank Kafka header " + name
+            );
+        }
+        return value;
     }
 
     @Override

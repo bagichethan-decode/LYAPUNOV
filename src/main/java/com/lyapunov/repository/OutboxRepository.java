@@ -1,5 +1,7 @@
 package com.lyapunov.repository;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.lyapunov.model.OutboxEvent;
 import com.lyapunov.failure.FailureFingerprint;
 import com.lyapunov.model.OutboxEvent.EventStatus;
@@ -21,6 +23,8 @@ import java.util.UUID;
  * Handles outbox polling and state transitions using PostgreSQL row locking.
  */
 public class OutboxRepository {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     private final DataSource dataSource;
     private final EventHistoryRepository historyRepository;
@@ -53,91 +57,30 @@ public class OutboxRepository {
             throw new IllegalArgumentException("payload must not be null or blank");
         }
 
-        String lockSql = """
-            SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))
-        """;
-
-        String sequenceSql = """
-            SELECT COALESCE(MAX(sequence_number), 0) + 1
-            FROM outbox_events
-            WHERE aggregate_type = ?
-              AND aggregate_id = ?
-        """;
-
-        String insertSql = """
-            INSERT INTO outbox_events (
-                aggregate_type,
-                aggregate_id,
-                sequence_number,
-                event_type,
-                payload,
-                status,
-                retry_count,
-                next_attempt_at
-            )
-            VALUES (?, ?, ?, ?, ?::jsonb, 'PENDING', 0, clock_timestamp())
-            RETURNING id, aggregate_type, aggregate_id, sequence_number,
-                      event_type, payload, status, retry_count, claimed_by,
-                      claim_token, lease_expires_at, created_at, updated_at
-        """;
-
         try (Connection conn = dataSource.getConnection()) {
+            boolean originalAutoCommit = conn.getAutoCommit();
             conn.setAutoCommit(false);
 
             try {
-                try (PreparedStatement lockStmt = conn.prepareStatement(lockSql)) {
-                    lockStmt.setString(1, aggregateType);
-                    lockStmt.setString(2, aggregateId);
-                    lockStmt.execute();
-                }
-
-                long sequenceNumber;
-
-                try (PreparedStatement sequenceStmt = conn.prepareStatement(sequenceSql)) {
-                    sequenceStmt.setString(1, aggregateType);
-                    sequenceStmt.setString(2, aggregateId);
-
-                    try (ResultSet rs = sequenceStmt.executeQuery()) {
-                        if (!rs.next()) {
-                            throw new SQLException("Could not allocate aggregate sequence");
-                        }
-                        sequenceNumber = rs.getLong(1);
-                    }
-                }
-
-                OutboxEvent event;
-
-                try (PreparedStatement insertStmt = conn.prepareStatement(insertSql)) {
-                    insertStmt.setString(1, aggregateType);
-                    insertStmt.setString(2, aggregateId);
-                    insertStmt.setLong(3, sequenceNumber);
-                    insertStmt.setString(4, eventType);
-                    insertStmt.setString(5, payload);
-
-                    try (ResultSet rs = insertStmt.executeQuery()) {
-                        if (!rs.next()) {
-                            throw new SQLException("Outbox event insertion returned no row");
-                        }
-                        event = mapEvent(rs);
-                    }
-                }
-
-                historyRepository.record(
-                    conn,
-                    event,
-                    "EVENT_ENQUEUED",
-                    null,
-                    "{}"
+                OutboxEvent event = insertEvent(
+                    conn, aggregateType, aggregateId, eventType, payload
                 );
-
                 conn.commit();
                 return event;
 
             } catch (SQLException | RuntimeException exception) {
-                conn.rollback();
+                try {
+                    conn.rollback();
+                } catch (SQLException rollbackFailure) {
+                    exception.addSuppressed(rollbackFailure);
+                }
                 throw exception;
             } finally {
-                conn.setAutoCommit(true);
+                try {
+                    conn.setAutoCommit(originalAutoCommit);
+                } catch (SQLException ignored) {
+                    // Connection is about to be closed.
+                }
             }
         }
     }
@@ -522,10 +465,6 @@ UPDATE outbox_events
     }
 
     /**
-     * Returns a stable, paginated view of terminally failed events for operator review.
-     * Both DEAD and legacy FAILED rows are included; active and completed events are excluded.
-     */
-    /**
      * Persists sanitized failure intelligence in the existing event history stream.
      * This is intentionally independent of the outbox retry-state transaction.
      */
@@ -537,11 +476,20 @@ UPDATE outbox_events
         Objects.requireNonNull(event, "event must not be null");
         Objects.requireNonNull(fingerprint, "fingerprint must not be null");
 
-        String details = "{\"fingerprint\":\"" + escapeJson(fingerprint.fingerprint())
-            + "\",\"exceptionType\":\"" + escapeJson(fingerprint.exceptionType())
-            + "\",\"normalizedMessage\":\"" + escapeJson(fingerprint.normalizedMessage()) + "\"}";
-        historyRepository.record(event, "FAILURE_FINGERPRINTED", workerId, details);
+        ObjectNode details = JSON.createObjectNode();
+        details.put("fingerprint", fingerprint.fingerprint());
+        details.put("exceptionType", fingerprint.exceptionType());
+        details.put("normalizedMessage", fingerprint.normalizedMessage());
+
+        historyRepository.record(
+            event, "FAILURE_FINGERPRINTED", workerId, details.toString()
+        );
     }
+
+    /**
+     * Returns a stable, paginated view of terminally failed events for operator review.
+     * Both DEAD and legacy FAILED rows are included; active and completed events are excluded.
+     */
     public List<OutboxEvent> listDeadEvents(int limit, int offset) throws SQLException {
         if (limit <= 0 || limit > 500) {
             throw new IllegalArgumentException("limit must be between 1 and 500");
@@ -649,10 +597,13 @@ UPDATE outbox_events
                         throw new SQLException("Could not transition dead event: " + eventId);
                     }
 
-                    String details = "{\"previousStatus\":\"" + event.status()
-                        + "\",\"previousRetryCount\":" + event.retryCount()
-                        + ",\"reason\":\"" + escapeJson(reason) + "\"}";
-                    historyRepository.record(conn, event, action, operatorId, details);
+                    ObjectNode details = JSON.createObjectNode();
+                    details.put("previousStatus", event.status().name());
+                    details.put("previousRetryCount", event.retryCount());
+                    details.put("reason", reason);
+                    historyRepository.record(
+                        conn, event, action, operatorId, details.toString()
+                    );
                 }
 
                 conn.commit();
@@ -718,30 +669,6 @@ UPDATE outbox_events
         }
     }
 
-    private static String escapeJson(String value) {
-        StringBuilder escaped = new StringBuilder(value.length() + 16);
-        for (int i = 0; i < value.length(); i++) {
-            char ch = value.charAt(i);
-            switch (ch) {
-                case '"' -> escaped.append("\\\"");
-                case '\\' -> escaped.append("\\\\");
-                case '\b' -> escaped.append("\\b");
-                case '\f' -> escaped.append("\\f");
-                case '\n' -> escaped.append("\\n");
-                case '\r' -> escaped.append("\\r");
-                case '\t' -> escaped.append("\\t");
-                default -> {
-                    if (ch < 0x20) {
-                        escaped.append(String.format("\\u%04x", (int) ch));
-                    } else {
-                        escaped.append(ch);
-                    }
-                }
-            }
-        }
-        return escaped.toString();
-    }
-
     private static void validateClaimArguments(UUID eventId, String workerId, UUID claimToken) {
         if (eventId == null) {
             throw new IllegalArgumentException("eventId must not be null");
@@ -779,123 +706,138 @@ UPDATE outbox_events
             rs.getTimestamp("updated_at").toInstant()
         );
     }
-public OutboxEvent enqueue(
-    Connection connection,
-    String aggregateType,
-    String aggregateId,
-    String eventType,
-    String payload
-) throws SQLException {
+    /**
+     * Enqueues an event using a caller-owned transaction. The caller must have
+     * disabled auto-commit and remains responsible for commit or rollback.
+     */
+    public OutboxEvent enqueue(
+        Connection connection,
+        String aggregateType,
+        String aggregateId,
+        String eventType,
+        String payload
+    ) throws SQLException {
 
-    if (connection == null) {
-        throw new IllegalArgumentException("connection must not be null");
-    }
+        if (connection == null) {
+            throw new IllegalArgumentException("connection must not be null");
+        }
 
-    if (connection.isClosed()) {
-        throw new SQLException("connection is closed");
-    }
+        if (connection.isClosed()) {
+            throw new SQLException("connection is closed");
+        }
 
-    if (connection.getAutoCommit()) {
-        throw new IllegalArgumentException(
-            "connection must have auto-commit disabled"
+        if (connection.getAutoCommit()) {
+            throw new IllegalArgumentException(
+                "connection must have auto-commit disabled"
+            );
+        }
+
+        validateEnqueueField(aggregateType, "aggregateType");
+        validateEnqueueField(aggregateId, "aggregateId");
+        validateEnqueueField(eventType, "eventType");
+
+        if (payload == null || payload.isBlank()) {
+            throw new IllegalArgumentException(
+                "payload must not be null or blank"
+            );
+        }
+
+        return insertEvent(
+            connection, aggregateType, aggregateId, eventType, payload
         );
     }
 
-    validateEnqueueField(aggregateType, "aggregateType");
-    validateEnqueueField(aggregateId, "aggregateId");
-    validateEnqueueField(eventType, "eventType");
+    /**
+     * Shared insert used by both enqueue entry points. Sequence allocation is
+     * serialized per aggregate with a transaction-scoped advisory lock.
+     */
+    private OutboxEvent insertEvent(
+        Connection connection,
+        String aggregateType,
+        String aggregateId,
+        String eventType,
+        String payload
+    ) throws SQLException {
 
-    if (payload == null || payload.isBlank()) {
-        throw new IllegalArgumentException(
-            "payload must not be null or blank"
+        String lockSql = """
+            SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))
+        """;
+
+        String sequenceSql = """
+            SELECT COALESCE(MAX(sequence_number), 0) + 1
+            FROM outbox_events
+            WHERE aggregate_type = ?
+              AND aggregate_id = ?
+        """;
+
+        String insertSql = """
+            INSERT INTO outbox_events (
+                aggregate_type,
+                aggregate_id,
+                sequence_number,
+                event_type,
+                payload,
+                status,
+                retry_count,
+                next_attempt_at
+            )
+            VALUES (?, ?, ?, ?, ?::jsonb, 'PENDING', 0, clock_timestamp())
+            RETURNING id, aggregate_type, aggregate_id, sequence_number,
+                      event_type, payload, status, retry_count, claimed_by,
+                      claim_token, lease_expires_at, created_at, updated_at
+        """;
+
+        try (PreparedStatement lockStmt = connection.prepareStatement(lockSql)) {
+            lockStmt.setString(1, aggregateType);
+            lockStmt.setString(2, aggregateId);
+            lockStmt.execute();
+        }
+
+        long sequenceNumber;
+
+        try (PreparedStatement sequenceStmt =
+                 connection.prepareStatement(sequenceSql)) {
+            sequenceStmt.setString(1, aggregateType);
+            sequenceStmt.setString(2, aggregateId);
+
+            try (ResultSet rs = sequenceStmt.executeQuery()) {
+                if (!rs.next()) {
+                    throw new SQLException(
+                        "Could not allocate aggregate sequence"
+                    );
+                }
+                sequenceNumber = rs.getLong(1);
+            }
+        }
+
+        OutboxEvent event;
+
+        try (PreparedStatement insertStmt =
+                 connection.prepareStatement(insertSql)) {
+            insertStmt.setString(1, aggregateType);
+            insertStmt.setString(2, aggregateId);
+            insertStmt.setLong(3, sequenceNumber);
+            insertStmt.setString(4, eventType);
+            insertStmt.setString(5, payload);
+
+            try (ResultSet rs = insertStmt.executeQuery()) {
+                if (!rs.next()) {
+                    throw new SQLException(
+                        "Outbox event insertion returned no row"
+                    );
+                }
+                event = mapEvent(rs);
+            }
+        }
+
+        historyRepository.record(
+            connection,
+            event,
+            "EVENT_ENQUEUED",
+            null,
+            "{}"
         );
+
+        return event;
     }
-
-    String lockSql = """
-        SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))
-    """;
-
-    String sequenceSql = """
-        SELECT COALESCE(MAX(sequence_number), 0) + 1
-        FROM outbox_events
-        WHERE aggregate_type = ?
-          AND aggregate_id = ?
-    """;
-
-    String insertSql = """
-        INSERT INTO outbox_events (
-            aggregate_type,
-            aggregate_id,
-            sequence_number,
-            event_type,
-            payload,
-            status,
-            retry_count,
-            next_attempt_at
-        )
-        VALUES (?, ?, ?, ?, ?::jsonb, 'PENDING', 0, clock_timestamp())
-        RETURNING id, aggregate_type, aggregate_id, sequence_number,
-                  event_type, payload, status, retry_count, claimed_by,
-                  claim_token, lease_expires_at, created_at, updated_at
-    """;
-
-    try (PreparedStatement lockStmt =
-             connection.prepareStatement(lockSql)) {
-
-        lockStmt.setString(1, aggregateType);
-        lockStmt.setString(2, aggregateId);
-        lockStmt.execute();
-    }
-
-    long sequenceNumber;
-
-    try (PreparedStatement sequenceStmt =
-             connection.prepareStatement(sequenceSql)) {
-
-        sequenceStmt.setString(1, aggregateType);
-        sequenceStmt.setString(2, aggregateId);
-
-        try (ResultSet rs = sequenceStmt.executeQuery()) {
-            if (!rs.next()) {
-                throw new SQLException(
-                    "Could not allocate aggregate sequence"
-                );
-            }
-
-            sequenceNumber = rs.getLong(1);
-        }
-    }
-
-    OutboxEvent event;
-
-    try (PreparedStatement insertStmt =
-             connection.prepareStatement(insertSql)) {
-
-        insertStmt.setString(1, aggregateType);
-        insertStmt.setString(2, aggregateId);
-        insertStmt.setLong(3, sequenceNumber);
-        insertStmt.setString(4, eventType);
-        insertStmt.setString(5, payload);
-
-        try (ResultSet rs = insertStmt.executeQuery()) {
-            if (!rs.next()) {
-                throw new SQLException(
-                    "Outbox event insertion returned no row"
-                );
-            }
-
-            event = mapEvent(rs);
-        }
-    }
-
-    historyRepository.record(
-        connection,
-        event,
-        "EVENT_ENQUEUED",
-        null,
-        "{}"
-    );
-
-    return event;
-}
 }

@@ -1,0 +1,181 @@
+package com.lyapunov.cli;
+
+import com.lyapunov.config.Env;
+import com.lyapunov.inbox.JdbcInboxProcessor;
+import com.lyapunov.inbox.JdbcKafkaInboxWork;
+import com.lyapunov.inbox.KafkaInboxConsumer;
+import com.lyapunov.inbox.KafkaInboxWork;
+import com.lyapunov.schema.SchemaBootstrap;
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.time.Duration;
+import java.util.Properties;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Long-running Kafka consumer process backed by the PostgreSQL transactional inbox.
+ *
+ * <p>Configured through environment variables:
+ * <ul>
+ *   <li>{@code LYAPUNOV_JDBC_URL} (fallback {@code LYAPUNOV_DB_URL})</li>
+ *   <li>{@code LYAPUNOV_DB_USER}, {@code LYAPUNOV_DB_PASSWORD}</li>
+ *   <li>{@code KAFKA_BOOTSTRAP_SERVERS} (default {@code localhost:9092})</li>
+ *   <li>{@code LYAPUNOV_KAFKA_TOPIC} (default {@code lyapunov.events})</li>
+ *   <li>{@code LYAPUNOV_CONSUMER_GROUP_ID} (default {@code lyapunov-consumer})</li>
+ *   <li>{@code LYAPUNOV_CONSUMER_NAME} (default {@code lyapunov-consumer})</li>
+ *   <li>{@code LYAPUNOV_CONSUMER_POLL_TIMEOUT_MS} (default {@code 1000})</li>
+ *   <li>{@code LYAPUNOV_CONSUMER_FAILURE_BACKOFF_MS} (default {@code 1000})</li>
+ *   <li>{@code LYAPUNOV_CONSUMER_MAX_BUSINESS_ATTEMPTS} (default {@code 5})</li>
+ * </ul>
+ */
+public final class KafkaInboxConsumerCli {
+
+    private static final Logger log = LoggerFactory.getLogger(KafkaInboxConsumerCli.class);
+
+    private KafkaInboxConsumerCli() {
+    }
+
+    public static void main(String[] args) throws Exception {
+        if (args.length != 0) {
+            throw new IllegalArgumentException(
+                "Usage: KafkaInboxConsumerCli (configured through environment variables)"
+            );
+        }
+
+        String jdbcUrl = Env.jdbcUrl();
+        String dbUser = Env.required("LYAPUNOV_DB_USER");
+        String dbPassword = Env.required("LYAPUNOV_DB_PASSWORD");
+
+        String bootstrapServers = Env.get(
+            "KAFKA_BOOTSTRAP_SERVERS", "localhost:9092"
+        );
+        String topic = Env.get("LYAPUNOV_KAFKA_TOPIC", "lyapunov.events");
+        String groupId = Env.get("LYAPUNOV_CONSUMER_GROUP_ID", "lyapunov-consumer");
+        String consumerName = Env.get("LYAPUNOV_CONSUMER_NAME", "lyapunov-consumer");
+        long pollTimeoutMillis = Env.positiveLong(
+            "LYAPUNOV_CONSUMER_POLL_TIMEOUT_MS", 1000
+        );
+        long failureBackoffMillis = Env.nonNegativeLong(
+            "LYAPUNOV_CONSUMER_FAILURE_BACKOFF_MS", 1000
+        );
+        int maxBusinessAttempts = Env.positiveInteger(
+            "LYAPUNOV_CONSUMER_MAX_BUSINESS_ATTEMPTS",
+            KafkaInboxConsumer.DEFAULT_MAX_BUSINESS_ATTEMPTS
+        );
+
+        HikariConfig databaseConfig = new HikariConfig();
+        databaseConfig.setJdbcUrl(jdbcUrl);
+        databaseConfig.setUsername(dbUser);
+        databaseConfig.setPassword(dbPassword);
+        databaseConfig.setMaximumPoolSize(5);
+        databaseConfig.setPoolName("lyapunov-consumer-pool");
+
+        System.out.println("========================================");
+        System.out.println("LYAPUNOV KAFKA INBOX CONSUMER");
+        System.out.println("========================================");
+        System.out.println("Consumer name: " + consumerName);
+        System.out.println("Kafka group: " + groupId);
+        System.out.println("Database: " + jdbcUrl);
+        System.out.println("Kafka: " + bootstrapServers);
+        System.out.println("Topic: " + topic);
+        System.out.println("Max business attempts: " + maxBusinessAttempts);
+        System.out.println("========================================");
+
+        try (HikariDataSource dataSource = new HikariDataSource(databaseConfig)) {
+            SchemaBootstrap.apply(dataSource);
+
+            JdbcInboxProcessor inboxProcessor = new JdbcInboxProcessor(dataSource);
+            KafkaInboxWork work = new JdbcKafkaInboxWork(consumerName);
+
+            Properties consumerProperties = new Properties();
+            consumerProperties.put(
+                ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers
+            );
+            consumerProperties.put(ConsumerConfig.GROUP_ID_CONFIG, groupId);
+            consumerProperties.put(
+                ConsumerConfig.CLIENT_ID_CONFIG,
+                consumerName + "-" + UUID.randomUUID()
+            );
+            consumerProperties.put(
+                ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest"
+            );
+            consumerProperties.put(
+                ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false"
+            );
+
+            AtomicBoolean running = new AtomicBoolean(true);
+            Thread runner = Thread.currentThread();
+
+            try (KafkaInboxConsumer consumer = new KafkaInboxConsumer(
+                consumerProperties,
+                topic,
+                consumerName,
+                inboxProcessor,
+                work,
+                maxBusinessAttempts
+            )) {
+                Thread shutdownHook = new Thread(() -> {
+                    System.out.println(
+                        "\nShutdown requested. Stopping inbox consumer..."
+                    );
+                    running.set(false);
+                    runner.interrupt();
+                }, "lyapunov-consumer-shutdown");
+
+                Runtime.getRuntime().addShutdownHook(shutdownHook);
+
+                try {
+                    System.out.println("Inbox consumer started. Press Ctrl+C to stop.");
+
+                    while (running.get() && !Thread.currentThread().isInterrupted()) {
+                        try {
+                            int processed = consumer.processAvailable(
+                                Duration.ofMillis(pollTimeoutMillis)
+                            );
+                            if (processed > 0) {
+                                log.info(
+                                    "Processed {} Kafka record(s) for consumer={}",
+                                    processed,
+                                    consumerName
+                                );
+                            }
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        } catch (Exception cycleFailure) {
+                            if (cycleFailure instanceof InterruptedException) {
+                                Thread.currentThread().interrupt();
+                                break;
+                            }
+                            log.error(
+                                "Inbox consumer cycle failed; consumer={}",
+                                consumerName,
+                                cycleFailure
+                            );
+                            if (failureBackoffMillis > 0) {
+                                try {
+                                    Thread.sleep(failureBackoffMillis);
+                                } catch (InterruptedException interrupted) {
+                                    Thread.currentThread().interrupt();
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                } finally {
+                    try {
+                        Runtime.getRuntime().removeShutdownHook(shutdownHook);
+                    } catch (IllegalStateException ignored) {
+                        // JVM shutdown already in progress.
+                    }
+                    System.out.println("Inbox consumer stopped.");
+                }
+            }
+        }
+    }
+}

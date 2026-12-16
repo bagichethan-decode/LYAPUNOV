@@ -100,6 +100,31 @@
     </dependencies>
 
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>true</filtering>
+                <includes>
+                    <include>lyapunov-version.properties</include>
+                </includes>
+            </resource>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>false</filtering>
+                <excludes>
+                    <exclude>lyapunov-version.properties</exclude>
+                </excludes>
+            </resource>
+            <!-- Package docker/init.sql as /db/init.sql so SchemaBootstrap and
+                 the PostgreSQL container consume the exact same schema file. -->
+            <resource>
+                <directory>docker</directory>
+                <includes>
+                    <include>init.sql</include>
+                </includes>
+                <targetPath>db</targetPath>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

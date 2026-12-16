@@ -407,15 +407,19 @@ public final class ReliabilityApiServer implements AutoCloseable {
     }
 
     public static void main(String[] args) throws Exception {
-        String host = System.getenv().getOrDefault(
+        String host = com.lyapunov.config.Env.get(
             "LYAPUNOV_API_HOST", "127.0.0.1"
         );
 
-        int port = Integer.parseInt(
-            System.getenv().getOrDefault("LYAPUNOV_API_PORT", "8081")
+        int port = com.lyapunov.config.Env.integer(
+            "LYAPUNOV_API_PORT", 8081
         );
+        if (port < 1 || port > 65535) {
+            throw new IllegalArgumentException("API port must be between 1 and 65535");
+        }
 
-        String jdbcUrl = requiredEnvironment("LYAPUNOV_DB_URL");
+        // LYAPUNOV_JDBC_URL is canonical; LYAPUNOV_DB_URL remains supported.
+        String jdbcUrl = com.lyapunov.config.Env.jdbcUrl();
         String dbUser = requiredEnvironment("LYAPUNOV_DB_USER");
         String dbPassword = requiredEnvironment("LYAPUNOV_DB_PASSWORD");
 
@@ -432,6 +436,7 @@ public final class ReliabilityApiServer implements AutoCloseable {
         ReliabilityApiServer api = null;
 
         try {
+            com.lyapunov.schema.SchemaBootstrap.apply(dataSource);
             api = new ReliabilityApiServer(host, port, dataSource);
             api.start();
 

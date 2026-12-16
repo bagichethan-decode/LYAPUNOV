@@ -75,6 +75,8 @@ public final class OutboxRelayWorkerCli {
         try (HikariDataSource dataSource =
                  new HikariDataSource(databaseConfig)) {
 
+            com.lyapunov.schema.SchemaBootstrap.apply(dataSource);
+
             OutboxRepository outboxRepository =
                 new OutboxRepository(dataSource);
 

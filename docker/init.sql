@@ -82,3 +82,66 @@ CREATE INDEX IF NOT EXISTS idx_worker_heartbeats_last_seen
     ON worker_heartbeats (last_seen_at DESC);
 -- Retry timestamps are cleared when an event is published or moved to DEAD.
 ALTER TABLE outbox_events ALTER COLUMN next_attempt_at DROP NOT NULL;
+
+-- Consumer inbox: durable deduplication identity per logical consumer and event.
+-- Mirrors src/main/resources/db/migration/V007__consumer_inbox.sql.
+CREATE TABLE IF NOT EXISTS consumer_inbox (
+    consumer_name VARCHAR(200) NOT NULL,
+    event_id UUID NOT NULL,
+    event_type VARCHAR(200) NOT NULL,
+    received_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    processed_at TIMESTAMPTZ,
+    CONSTRAINT pk_consumer_inbox PRIMARY KEY (consumer_name, event_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_consumer_inbox_received_at
+    ON consumer_inbox (received_at);
+
+CREATE INDEX IF NOT EXISTS idx_consumer_inbox_unprocessed
+    ON consumer_inbox (received_at) WHERE processed_at IS NULL;
+
+-- Consumer dead letters: terminal failures and bounded business-attempt counters.
+-- Mirrors src/main/resources/db/migration/V008__consumer_dead_letters.sql.
+CREATE TABLE IF NOT EXISTS consumer_dead_letters (
+    id BIGSERIAL PRIMARY KEY,
+    consumer_name VARCHAR(200) NOT NULL,
+    topic VARCHAR(255) NOT NULL,
+    partition_id INTEGER NOT NULL,
+    message_offset BIGINT NOT NULL,
+    record_key TEXT,
+    record_value TEXT,
+    error_type VARCHAR(500) NOT NULL,
+    error_message TEXT,
+    attempts INTEGER NOT NULL DEFAULT 1 CHECK (attempts > 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_attempt_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_consumer_dead_letter_offset
+        UNIQUE (consumer_name, topic, partition_id, message_offset)
+);
+
+ALTER TABLE consumer_dead_letters
+    ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE consumer_dead_letters
+    ADD COLUMN IF NOT EXISTS last_attempt_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+CREATE INDEX IF NOT EXISTS idx_consumer_dead_letters_created_at
+    ON consumer_dead_letters (created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_consumer_dead_letters_consumer
+    ON consumer_dead_letters (consumer_name, created_at DESC);
+
+-- Projection written inside the same transaction as the consumer inbox row.
+CREATE TABLE IF NOT EXISTS consumer_processed_events (
+    consumer_name VARCHAR(200) NOT NULL,
+    event_id UUID NOT NULL,
+    event_type VARCHAR(200) NOT NULL,
+    aggregate_type VARCHAR(255),
+    aggregate_id VARCHAR(255),
+    sequence_number BIGINT,
+    payload TEXT,
+    processed_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT pk_consumer_processed_events PRIMARY KEY (consumer_name, event_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_consumer_processed_events_processed_at
+    ON consumer_processed_events (processed_at DESC);

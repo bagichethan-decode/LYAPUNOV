@@ -1,11 +1,13 @@
 # LYAPUNOV REST API
 
-The REST API provides a local HTTP interface to the existing LYAPUNOV reliability engine.
+The Reliability REST API (`com.lyapunov.api.ReliabilityApiServer`) provides a local HTTP interface to the existing LYAPUNOV reliability engine. In Docker Compose it runs as the `reliability-api` service on `127.0.0.1:8081`.
+
+This is separate from the Health API (`api` service, `com.lyapunov.cli.HealthApiCli`, port 8080), which only serves `/api/v1/health` and `/api/v1/health/ready`.
 
 ## Configuration
 
 Required environment variables:
-- LYAPUNOV_DB_URL
+- LYAPUNOV_JDBC_URL (canonical; legacy LYAPUNOV_DB_URL is accepted as a fallback)
 - LYAPUNOV_DB_USER
 - LYAPUNOV_DB_PASSWORD
 
@@ -13,7 +15,7 @@ Optional environment variables:
 - LYAPUNOV_API_HOST (default: 127.0.0.1)
 - LYAPUNOV_API_PORT (default: 8081)
 
-The API is unauthenticated in this development milestone. Keep it bound to localhost. Never expose it to public networks.
+At startup the server applies the idempotent schema from `docker/init.sql` via `SchemaBootstrap`. The API is unauthenticated in this development milestone. Keep it bound to localhost. Never expose it to public networks.
 
 ## Endpoints
 
@@ -44,6 +46,6 @@ Returns worker heartbeat information.
 
 - Persistence uses existing LYAPUNOV repositories.
 - Delivery semantics remain at-least-once.
-- Consumers must implement idempotency.
-- Privileged retry and skip operations are not exposed.
+- The bundled `consumer` service deduplicates through `consumer_inbox`; any additional consumer must implement its own idempotency.
+- Privileged retry and skip operations are not exposed over HTTP; use `DeadLetterQueueCli`.
 - Authentication and authorization are required before public deployment.

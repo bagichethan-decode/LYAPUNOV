@@ -19,6 +19,7 @@ import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.header.Headers;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.postgresql.ds.PGSimpleDataSource;
+import com.lyapunov.schema.SchemaBootstrap;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.utility.DockerImageName;
@@ -119,6 +120,8 @@ class KafkaInboxConsumerTest {
                 );
             }
 
+            SchemaBootstrap.apply(dataSource);
+
             statement.execute("""
                 CREATE TABLE IF NOT EXISTS inbox_test_effects (
                     id BIGSERIAL PRIMARY KEY,
@@ -140,7 +143,7 @@ class KafkaInboxConsumerTest {
         try (Connection connection = dataSource.getConnection();
              Statement statement = connection.createStatement()) {
             statement.execute(
-                "TRUNCATE TABLE inbox_test_effects, consumer_inbox, consumer_dead_letters"
+                "TRUNCATE TABLE inbox_test_effects, consumer_inbox, consumer_dead_letters, consumer_processed_events"
             );
         }
     }
@@ -916,6 +919,219 @@ class KafkaInboxConsumerTest {
             "Expected exactly one inbox record after restart"
         );
     }
+    @Test
+    void poisonPillIsDeadLetteredAfterBoundedAttemptsAndDoesNotBlockPartition()
+        throws Exception {
+
+        String topic = "lyapunov-poison-" + UUID.randomUUID();
+        String consumerName = "poison-" + UUID.randomUUID();
+        TopicPartition partition = new TopicPartition(topic, 0);
+        UUID poisonId = UUID.randomUUID();
+        UUID validId = UUID.randomUUID();
+        int[] poisonAttempts = {0};
+
+        MockConsumer<String, String> mock =
+            new MockConsumer<>(OffsetResetStrategy.EARLIEST);
+        mock.updateBeginningOffsets(Map.of(partition, 0L));
+
+        try (KafkaInboxConsumer consumer = new KafkaInboxConsumer(
+            mock, topic, consumerName, processor,
+            (connection, record) -> {
+                String eventId = new String(
+                    record.headers().lastHeader("lyapunov-event-id").value(),
+                    StandardCharsets.UTF_8
+                );
+                if (poisonId.toString().equals(eventId)) {
+                    poisonAttempts[0]++;
+                    throw new SQLException("permanent business failure");
+                }
+                insertEffect(connection, consumerName, validId);
+            },
+            2
+        )) {
+            mock.rebalance(List.of(partition));
+
+            mock.addRecord(recordWithHeaders(topic, 0L, poisonId));
+            mock.addRecord(recordWithHeaders(topic, 1L, validId));
+
+            assertThrows(
+                SQLException.class,
+                () -> consumer.processAvailable(Duration.ZERO)
+            );
+
+            assertEquals(1, poisonAttempts[0]);
+            assertEquals(1, deadLetterAttempts(consumerName, topic, 0, 0L));
+            assertEquals(0, inboxCount(consumerName, poisonId));
+            assertNull(
+                mock.committed(partition),
+                "Offset must not advance while retry budget remains"
+            );
+
+            // MockConsumer does not re-serve records after seek(), so simulate
+            // broker redelivery of the same two offsets.
+            mock.addRecord(recordWithHeaders(topic, 0L, poisonId));
+            mock.addRecord(recordWithHeaders(topic, 1L, validId));
+
+            assertEquals(2, consumer.processAvailable(Duration.ZERO));
+
+            assertEquals(2, poisonAttempts[0]);
+            assertEquals(1, deadLetterCount(consumerName, topic, 0, 0L));
+            assertEquals(2, deadLetterAttempts(consumerName, topic, 0, 0L));
+            assertEquals(0, inboxCount(consumerName, poisonId));
+            assertEquals(1, effectCount(validId));
+            assertEquals(1, inboxCount(consumerName, validId));
+            assertEquals(2L, mock.committed(partition).offset());
+        }
+    }
+
+    @Test
+    void defaultJdbcKafkaInboxWorkProjectsEventExactlyOnce() throws Exception {
+        String topic = "lyapunov-projection-" + UUID.randomUUID();
+        String consumerName = "projection-" + UUID.randomUUID();
+        TopicPartition partition = new TopicPartition(topic, 0);
+        UUID eventId = UUID.randomUUID();
+
+        MockConsumer<String, String> mock =
+            new MockConsumer<>(OffsetResetStrategy.EARLIEST);
+        mock.updateBeginningOffsets(Map.of(partition, 0L));
+
+        try (KafkaInboxConsumer consumer = new KafkaInboxConsumer(
+            mock,
+            topic,
+            consumerName,
+            processor,
+            new JdbcKafkaInboxWork(consumerName)
+        )) {
+            mock.rebalance(List.of(partition));
+
+            mock.addRecord(projectionRecord(topic, 0L, eventId));
+            mock.addRecord(projectionRecord(topic, 1L, eventId));
+
+            // One batch contains the same event twice: first PROCESSED, second DUPLICATE.
+            assertEquals(2, consumer.processAvailable(Duration.ZERO));
+
+            assertEquals(1, processedEventCount(consumerName, eventId));
+            assertEquals(1, inboxCount(consumerName, eventId));
+
+            try (Connection connection = dataSource.getConnection();
+                 PreparedStatement statement = connection.prepareStatement("""
+                     SELECT event_type, aggregate_type, aggregate_id,
+                            sequence_number, payload
+                     FROM consumer_processed_events
+                     WHERE consumer_name = ? AND event_id = ?
+                     """)) {
+                statement.setString(1, consumerName);
+                statement.setObject(2, eventId);
+                try (ResultSet result = statement.executeQuery()) {
+                    assertTrue(result.next());
+                    assertEquals("ORDER_CREATED", result.getString("event_type"));
+                    assertEquals("ORDER", result.getString("aggregate_type"));
+                    assertEquals("order-77", result.getString("aggregate_id"));
+                    assertEquals(3L, result.getLong("sequence_number"));
+                    assertEquals(
+                        "{\"orderId\":\"order-77\"}",
+                        result.getString("payload")
+                    );
+                }
+            }
+        }
+    }
+
+    private static ConsumerRecord<String, String> recordWithHeaders(
+        String topic,
+        long offset,
+        UUID eventId
+    ) {
+        ConsumerRecord<String, String> record = new ConsumerRecord<>(
+            topic, 0, offset, "key-" + offset, "{}"
+        );
+        record.headers().add(
+            "lyapunov-event-id",
+            eventId.toString().getBytes(StandardCharsets.UTF_8)
+        );
+        record.headers().add(
+            "lyapunov-event-type",
+            "ORDER_CREATED".getBytes(StandardCharsets.UTF_8)
+        );
+        return record;
+    }
+
+    private static ConsumerRecord<String, String> projectionRecord(
+        String topic,
+        long offset,
+        UUID eventId
+    ) {
+        ConsumerRecord<String, String> record = new ConsumerRecord<>(
+            topic, 0, offset, "ORDER:order-77", "{\"orderId\":\"order-77\"}"
+        );
+        record.headers().add(
+            "lyapunov-event-id",
+            eventId.toString().getBytes(StandardCharsets.UTF_8)
+        );
+        record.headers().add(
+            "lyapunov-event-type",
+            "ORDER_CREATED".getBytes(StandardCharsets.UTF_8)
+        );
+        record.headers().add(
+            "lyapunov-aggregate-type",
+            "ORDER".getBytes(StandardCharsets.UTF_8)
+        );
+        record.headers().add(
+            "lyapunov-aggregate-id",
+            "order-77".getBytes(StandardCharsets.UTF_8)
+        );
+        record.headers().add(
+            "lyapunov-sequence",
+            "3".getBytes(StandardCharsets.UTF_8)
+        );
+        return record;
+    }
+
+    private static int deadLetterAttempts(
+        String consumerName,
+        String topic,
+        int partition,
+        long offset
+    ) throws SQLException {
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement("""
+                 SELECT attempts
+                 FROM consumer_dead_letters
+                 WHERE consumer_name = ?
+                   AND topic = ?
+                   AND partition_id = ?
+                   AND message_offset = ?
+                 """)) {
+            statement.setString(1, consumerName);
+            statement.setString(2, topic);
+            statement.setInt(3, partition);
+            statement.setLong(4, offset);
+            try (ResultSet result = statement.executeQuery()) {
+                assertTrue(result.next(), "Expected dead-letter row");
+                return result.getInt(1);
+            }
+        }
+    }
+
+    private static int processedEventCount(
+        String consumerName,
+        UUID eventId
+    ) throws SQLException {
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement("""
+                 SELECT COUNT(*)
+                 FROM consumer_processed_events
+                 WHERE consumer_name = ? AND event_id = ?
+                 """)) {
+            statement.setString(1, consumerName);
+            statement.setObject(2, eventId);
+            try (ResultSet result = statement.executeQuery()) {
+                result.next();
+                return result.getInt(1);
+            }
+        }
+    }
+
     private static KafkaInboxConsumer newConsumer(
         String topic,
         String consumerName,
