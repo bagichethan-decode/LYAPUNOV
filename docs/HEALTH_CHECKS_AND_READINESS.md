@@ -52,6 +52,6 @@ Do not commit production credentials. Supply them through the deployment environ
 ## Operational notes
 
 - The health CLI is a diagnostic/readiness process; it does not start or stop the relay worker.
-- A missing heartbeat row is not considered stale. Worker lifecycle and registration remain the responsibility of the worker integration.
+- A missing heartbeat row is not considered stale; `worker` reports its own heartbeat periodically, and `workers list` shows only workers that have reported at least once.
 - Health probes are read-only.
-- This batch does not change event delivery guarantees. LYAPUNOV remains at-least-once; consumers still need idempotent processing.
+- Health checks do not change event delivery guarantees. LYAPUNOV remains at-least-once; consumers still need idempotent processing.

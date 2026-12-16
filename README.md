@@ -259,6 +259,7 @@ LYAPUNOV/
 - The REST APIs are unauthenticated local-development interfaces and are bound to `127.0.0.1` in Compose. Do not expose them publicly.
 - Kafka and PostgreSQL run as single-node containers; this is not a production HA deployment.
 - `ExperimentRunner` is an in-memory simulation. The live verifier checks an observable snapshot and does not itself inject faults.
+- The live verifier compares every `outbox_events` row with what is currently retained in Kafka. Events older than Kafka's retention window (7 days by default) or events whose Kafka volume was reset are reported as missing even though the outbox still records them as `PUBLISHED`. Run it against a freshly started stack, or compare a bounded window, when old history exists.
 - `InboxLoadBenchmark` measures database inbox operations only, not end-to-end pipeline throughput.
 - There is no operator CLI for replaying `consumer_dead_letters`; they are inspected directly in PostgreSQL.
 - The project version is `0.1.0-SNAPSHOT`; it has not been through a release process.

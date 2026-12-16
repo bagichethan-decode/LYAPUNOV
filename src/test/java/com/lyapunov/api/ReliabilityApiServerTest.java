@@ -151,6 +151,34 @@ class ReliabilityApiServerTest {
     }
 
     @Test
+    void listsWorkerHeartbeatsWithTimestamps() throws Exception {
+        try (Connection connection = dataSource.getConnection();
+             Statement statement = connection.createStatement()) {
+            statement.execute("""
+                INSERT INTO worker_heartbeats (
+                    worker_id, instance_id, status,
+                    last_successful_publish_at, published_count
+                )
+                VALUES (
+                    'lyapunov-relay', 'instance-1', 'RUNNING',
+                    clock_timestamp(), 3
+                )
+                """);
+        }
+
+        HttpResponse<String> response = get("/api/v1/workers");
+
+        assertEquals(200, response.statusCode());
+        assertTrue(response.body().contains("\"count\":1"));
+        assertTrue(response.body().contains("\"workerId\":\"lyapunov-relay\""));
+        assertTrue(response.body().contains("\"publishedCount\":3"));
+        assertTrue(response.body().contains("\"stale\":false"));
+        assertTrue(response.body().contains("\"startedAt\":\""));
+        assertFalse(response.body().contains("\"lastSuccessfulPublishAt\":null"));
+        assertTrue(response.body().contains("\"lastError\":null"));
+    }
+
+    @Test
     void malformedJsonReturnsBadRequest() throws Exception {
         HttpResponse<String> response =
             post("/api/v1/events", "{invalid-json", "application/json");

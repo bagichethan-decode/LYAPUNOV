@@ -3,6 +3,7 @@ package com.lyapunov.api;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
@@ -227,9 +228,38 @@ public final class ReliabilityApiServer implements AutoCloseable {
             List<WorkerHeartbeat> workers =
                 heartbeatRepository.findAll(Duration.ofSeconds(30));
 
+            // Instant values are serialized explicitly so the API works without
+            // depending on jackson-datatype-jsr310 at runtime.
+            ArrayNode workerNodes = JSON.createArrayNode();
+            for (WorkerHeartbeat worker : workers) {
+                ObjectNode node = workerNodes.addObject();
+                node.put("workerId", worker.workerId());
+                node.put("instanceId", worker.instanceId());
+                node.put("status", worker.status());
+                node.put("startedAt", worker.startedAt().toString());
+                node.put("lastSeenAt", worker.lastSeenAt().toString());
+                if (worker.lastSuccessfulPublishAt() == null) {
+                    node.putNull("lastSuccessfulPublishAt");
+                } else {
+                    node.put(
+                        "lastSuccessfulPublishAt",
+                        worker.lastSuccessfulPublishAt().toString()
+                    );
+                }
+                node.put("publishedCount", worker.publishedCount());
+                node.put("failedCount", worker.failedCount());
+                node.put("staleClaimCount", worker.staleClaimCount());
+                if (worker.lastError() == null) {
+                    node.putNull("lastError");
+                } else {
+                    node.put("lastError", worker.lastError());
+                }
+                node.put("stale", worker.stale());
+            }
+
             ObjectNode response = JSON.createObjectNode();
             response.put("count", workers.size());
-            response.set("workers", JSON.valueToTree(workers));
+            response.set("workers", workerNodes);
 
             sendJson(exchange, 200, response);
 
