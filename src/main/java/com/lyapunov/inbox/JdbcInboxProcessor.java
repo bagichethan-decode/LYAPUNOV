@@ -71,6 +71,35 @@ public final class JdbcInboxProcessor {
                     inserted = statement.executeUpdate();
                 }
                 if (inserted == 0) {
+                    try (PreparedStatement statement =
+                             connection.prepareStatement("""
+                                 SELECT event_type
+                                   FROM consumer_inbox
+                                  WHERE consumer_name = ? AND event_id = ?
+                                 """)) {
+                        statement.setString(1, key.consumerName());
+                        statement.setObject(2, key.eventId());
+
+                        try (ResultSet result = statement.executeQuery()) {
+                            if (!result.next()) {
+                                throw new SQLException(
+                                    "Conflicting inbox event disappeared"
+                                );
+                            }
+
+                            String existingEventType = result.getString(1);
+
+                            if (!eventType.equals(existingEventType)) {
+                                throw new SQLException(
+                                    "Event ID collision: existing event type is "
+                                        + existingEventType
+                                        + " but received "
+                                        + eventType
+                                );
+                            }
+                        }
+                    }
+
                     connection.commit();
                     return InboxProcessingResult.DUPLICATE;
                 }
@@ -144,3 +173,4 @@ public final class JdbcInboxProcessor {
         }
     }
 }
+

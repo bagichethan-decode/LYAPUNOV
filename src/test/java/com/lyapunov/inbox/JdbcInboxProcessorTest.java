@@ -159,6 +159,39 @@ class JdbcInboxProcessorTest {
     }
 
     @Test
+    void sameEventIdWithDifferentEventTypeThrowsIntegrityException()
+        throws Exception {
+
+        UUID eventId = UUID.randomUUID();
+        AtomicInteger executions = new AtomicInteger();
+
+        InboxWork work = connection -> {
+            executions.incrementAndGet();
+            insertEffect(connection, "orders", eventId);
+        };
+
+        assertEquals(
+            InboxProcessingResult.PROCESSED,
+            processor.process(
+                "orders", eventId, "ORDER_CREATED", work
+            )
+        );
+
+        SQLException exception = assertThrows(
+            SQLException.class,
+            () -> processor.process(
+                "orders", eventId, "PAYMENT_FAILED", work
+            )
+        );
+
+        assertTrue(exception.getMessage().contains("Event ID collision"));
+        assertEquals(1, executions.get());
+        assertEquals(1, inboxCount("orders", eventId));
+        assertEquals(1, effectCount(eventId));
+        assertTrue(isProcessed("orders", eventId));
+    }
+
+    @Test
     void failedBusinessWorkRollsBackInboxAndBusinessChanges() throws Exception {
         UUID eventId = UUID.randomUUID();
 
@@ -356,3 +389,4 @@ class JdbcInboxProcessorTest {
         }
     }
 }
+
