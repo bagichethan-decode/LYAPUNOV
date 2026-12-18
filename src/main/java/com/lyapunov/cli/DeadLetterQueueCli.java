@@ -1,5 +1,6 @@
 package com.lyapunov.cli;
 
+import com.lyapunov.config.Env;
 import com.lyapunov.model.OutboxEvent;
 import com.lyapunov.repository.OutboxRepository;
 import com.zaxxer.hikari.HikariConfig;
@@ -12,7 +13,7 @@ import java.util.UUID;
  * Operator entry point for inspecting and resolving terminally failed outbox events.
  *
  * Required environment:
- * LYAPUNOV_JDBC_URL, LYAPUNOV_DB_USER, LYAPUNOV_DB_PASSWORD
+ * LYAPUNOV_JDBC_URL (fallback LYAPUNOV_DB_URL), LYAPUNOV_DB_USER, LYAPUNOV_DB_PASSWORD
  */
 public final class DeadLetterQueueCli {
     private DeadLetterQueueCli() {}
@@ -24,11 +25,15 @@ public final class DeadLetterQueueCli {
             return;
         }
 
-        String jdbcUrl = requiredEnv("LYAPUNOV_JDBC_URL");
-        String username = requiredEnv("LYAPUNOV_DB_USER");
-        String password = requiredEnv("LYAPUNOV_DB_PASSWORD");
-        if (jdbcUrl == null || username == null || password == null) {
-            System.err.println("Missing required database environment variables.");
+        String jdbcUrl;
+        String username;
+        String password;
+        try {
+            jdbcUrl = Env.jdbcUrl();
+            username = Env.required("LYAPUNOV_DB_USER");
+            password = Env.required("LYAPUNOV_DB_PASSWORD");
+        } catch (IllegalArgumentException missing) {
+            System.err.println(missing.getMessage());
             System.exit(2);
             return;
         }
@@ -98,15 +103,6 @@ public final class DeadLetterQueueCli {
         }
     }
 
-    private static String requiredEnv(String name) {
-        String value = System.getenv(name);
-        if (value == null || value.isBlank()) {
-            System.err.println("Required environment variable is not set: " + name);
-            return null;
-        }
-        return value;
-    }
-
     private static void usage() {
         System.err.println("""
             Usage:
@@ -115,7 +111,7 @@ public final class DeadLetterQueueCli {
               DeadLetterQueueCli skip  <event-id> <operator-id> <reason...>
 
             Database environment:
-              LYAPUNOV_JDBC_URL
+              LYAPUNOV_JDBC_URL (fallback LYAPUNOV_DB_URL)
               LYAPUNOV_DB_USER
               LYAPUNOV_DB_PASSWORD
             """);

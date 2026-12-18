@@ -1,5 +1,6 @@
 package com.lyapunov.cli;
 
+import com.lyapunov.config.Env;
 import com.lyapunov.metrics.WorkerMetricsFormatter;
 import com.lyapunov.repository.WorkerHeartbeat;
 import com.lyapunov.repository.WorkerHeartbeatRepository;
@@ -26,9 +27,9 @@ public final class WorkerMetricsCli {
         Path output = args.length == 2 ? Path.of(args[1]).toAbsolutePath() : null;
 
         HikariConfig config = new HikariConfig();
-        config.setJdbcUrl(requiredEnv("LYAPUNOV_JDBC_URL"));
-        config.setUsername(requiredEnv("LYAPUNOV_DB_USER"));
-        config.setPassword(requiredEnv("LYAPUNOV_DB_PASSWORD"));
+        config.setJdbcUrl(Env.jdbcUrl());
+        config.setUsername(Env.required("LYAPUNOV_DB_USER"));
+        config.setPassword(Env.required("LYAPUNOV_DB_PASSWORD"));
         config.setMaximumPoolSize(2);
 
         String exposition;
@@ -63,12 +64,6 @@ public final class WorkerMetricsCli {
         }
     }
 
-    private static String requiredEnv(String name) {
-        String value = System.getenv(name);
-        if (value == null || value.isBlank()) throw new IllegalStateException("Missing environment variable: " + name);
-        return value;
-    }
-
     private static long positiveLong(String value) {
         try {
             long parsed = Long.parseLong(value);
@@ -84,7 +79,7 @@ public final class WorkerMetricsCli {
                 Usage:
                   WorkerMetricsCli [stale-seconds] [output-file]
                 If output-file is omitted, Prometheus text exposition is written to stdout.
-                Environment: LYAPUNOV_JDBC_URL, LYAPUNOV_DB_USER, LYAPUNOV_DB_PASSWORD
+                Environment: LYAPUNOV_JDBC_URL (fallback LYAPUNOV_DB_URL), LYAPUNOV_DB_USER, LYAPUNOV_DB_PASSWORD
                 """);
     }
 }

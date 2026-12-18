@@ -1,5 +1,6 @@
 package com.lyapunov.cli;
 
+import com.lyapunov.config.Env;
 import com.lyapunov.repository.OutboxQueueStats;
 import com.lyapunov.repository.OutboxQueueStatsRepository;
 import com.zaxxer.hikari.HikariConfig;
@@ -9,7 +10,8 @@ import com.zaxxer.hikari.HikariDataSource;
  * Prints a database-backed outbox queue snapshot.
  *
  * This command does not probe Kafka or prove that a worker process is alive.
- * Required environment: LYAPUNOV_JDBC_URL, LYAPUNOV_DB_USER, LYAPUNOV_DB_PASSWORD.
+ * Required environment: LYAPUNOV_JDBC_URL (fallback LYAPUNOV_DB_URL),
+ * LYAPUNOV_DB_USER, LYAPUNOV_DB_PASSWORD.
  */
 public final class OutboxStatusCli {
     private OutboxStatusCli() {}
@@ -21,11 +23,15 @@ public final class OutboxStatusCli {
             return;
         }
 
-        String jdbcUrl = requiredEnv("LYAPUNOV_JDBC_URL");
-        String username = requiredEnv("LYAPUNOV_DB_USER");
-        String password = requiredEnv("LYAPUNOV_DB_PASSWORD");
-        if (jdbcUrl == null || username == null || password == null) {
-            System.err.println("Missing required database environment variables.");
+        String jdbcUrl;
+        String username;
+        String password;
+        try {
+            jdbcUrl = Env.jdbcUrl();
+            username = Env.required("LYAPUNOV_DB_USER");
+            password = Env.required("LYAPUNOV_DB_PASSWORD");
+        } catch (IllegalArgumentException missing) {
+            System.err.println(missing.getMessage());
             System.exit(2);
             return;
         }
@@ -72,17 +78,8 @@ public final class OutboxStatusCli {
         return value == null ? "none" : value.toString();
     }
 
-    private static String requiredEnv(String name) {
-        String value = System.getenv(name);
-        if (value == null || value.isBlank()) {
-            System.err.println("Required environment variable is not set: " + name);
-            return null;
-        }
-        return value;
-    }
-
     private static void usage() {
         System.err.println("Usage: OutboxStatusCli");
-        System.err.println("Set LYAPUNOV_JDBC_URL, LYAPUNOV_DB_USER, LYAPUNOV_DB_PASSWORD.");
+        System.err.println("Set LYAPUNOV_JDBC_URL (fallback LYAPUNOV_DB_URL), LYAPUNOV_DB_USER, LYAPUNOV_DB_PASSWORD.");
     }
 }

@@ -1,5 +1,6 @@
 package com.lyapunov.cli;
 
+import com.lyapunov.config.Env;
 import com.lyapunov.repository.WorkerHeartbeat;
 import com.lyapunov.repository.WorkerHeartbeatRepository;
 import com.zaxxer.hikari.HikariConfig;
@@ -17,9 +18,9 @@ public final class WorkerHeartbeatCli {
             System.exit(2);
         }
         HikariConfig config = new HikariConfig();
-        config.setJdbcUrl(requiredEnv("LYAPUNOV_JDBC_URL"));
-        config.setUsername(requiredEnv("LYAPUNOV_DB_USER"));
-        config.setPassword(requiredEnv("LYAPUNOV_DB_PASSWORD"));
+        config.setJdbcUrl(Env.jdbcUrl());
+        config.setUsername(Env.required("LYAPUNOV_DB_USER"));
+        config.setPassword(Env.required("LYAPUNOV_DB_PASSWORD"));
         config.setMaximumPoolSize(2);
         try (HikariDataSource dataSource = new HikariDataSource(config)) {
             WorkerHeartbeatRepository repository = new WorkerHeartbeatRepository(dataSource);
@@ -61,12 +62,6 @@ public final class WorkerHeartbeatCli {
         }
     }
 
-    private static String requiredEnv(String name) {
-        String value = System.getenv(name);
-        if (value == null || value.isBlank()) throw new IllegalStateException("Missing environment variable: " + name);
-        return value;
-    }
-
     private static long nonNegativeLong(String value, String name) {
         try {
             long parsed = Long.parseLong(value);
@@ -89,7 +84,7 @@ public final class WorkerHeartbeatCli {
                   WorkerHeartbeatCli heartbeat <worker-id> <instance-id> [published-count] [failed-count] [stale-claim-count] [last-error]
                   WorkerHeartbeatCli stop <worker-id> <instance-id>
                   WorkerHeartbeatCli list [stale-seconds]
-                Environment: LYAPUNOV_JDBC_URL, LYAPUNOV_DB_USER, LYAPUNOV_DB_PASSWORD
+                Environment: LYAPUNOV_JDBC_URL (fallback LYAPUNOV_DB_URL), LYAPUNOV_DB_USER, LYAPUNOV_DB_PASSWORD
                 """);
     }
 }
