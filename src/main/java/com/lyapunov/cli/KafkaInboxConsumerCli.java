@@ -31,6 +31,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *   <li>{@code LYAPUNOV_CONSUMER_POLL_TIMEOUT_MS} (default {@code 1000})</li>
  *   <li>{@code LYAPUNOV_CONSUMER_FAILURE_BACKOFF_MS} (default {@code 1000})</li>
  *   <li>{@code LYAPUNOV_CONSUMER_MAX_BUSINESS_ATTEMPTS} (default {@code 5})</li>
+ *   <li>{@code LYAPUNOV_CONSUMER_MAX_POLL_RECORDS} (default {@code 100})</li>
+ *   <li>{@code LYAPUNOV_CONSUMER_MAX_POLL_INTERVAL_MS} (default {@code 300000})</li>
  * </ul>
  */
 public final class KafkaInboxConsumerCli {
@@ -67,6 +69,12 @@ public final class KafkaInboxConsumerCli {
             "LYAPUNOV_CONSUMER_MAX_BUSINESS_ATTEMPTS",
             KafkaInboxConsumer.DEFAULT_MAX_BUSINESS_ATTEMPTS
         );
+        int maxPollRecords = Env.positiveInteger(
+            "LYAPUNOV_CONSUMER_MAX_POLL_RECORDS", 100
+        );
+        long maxPollIntervalMillis = Env.positiveLong(
+            "LYAPUNOV_CONSUMER_MAX_POLL_INTERVAL_MS", 300000
+        );
 
         HikariConfig databaseConfig = new HikariConfig();
         databaseConfig.setJdbcUrl(jdbcUrl);
@@ -84,6 +92,8 @@ public final class KafkaInboxConsumerCli {
         System.out.println("Kafka: " + bootstrapServers);
         System.out.println("Topic: " + topic);
         System.out.println("Max business attempts: " + maxBusinessAttempts);
+        System.out.println("Max poll records: " + maxPollRecords);
+        System.out.println("Max poll interval (ms): " + maxPollIntervalMillis);
         System.out.println("========================================");
 
         try (HikariDataSource dataSource = new HikariDataSource(databaseConfig)) {
@@ -106,6 +116,12 @@ public final class KafkaInboxConsumerCli {
             );
             consumerProperties.put(
                 ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false"
+            );
+            consumerProperties.put(
+                ConsumerConfig.MAX_POLL_RECORDS_CONFIG, maxPollRecords
+            );
+            consumerProperties.put(
+                ConsumerConfig.MAX_POLL_INTERVAL_MS_CONFIG, maxPollIntervalMillis
             );
 
             AtomicBoolean running = new AtomicBoolean(true);
