@@ -9,6 +9,7 @@ import com.lyapunov.schema.SchemaBootstrap;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.common.errors.WakeupException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -125,8 +126,6 @@ public final class KafkaInboxConsumerCli {
             );
 
             AtomicBoolean running = new AtomicBoolean(true);
-            Thread runner = Thread.currentThread();
-
             try (KafkaInboxConsumer consumer = new KafkaInboxConsumer(
                 consumerProperties,
                 topic,
@@ -140,7 +139,7 @@ public final class KafkaInboxConsumerCli {
                         "\nShutdown requested. Stopping inbox consumer..."
                     );
                     running.set(false);
-                    runner.interrupt();
+                    consumer.wakeup();
                 }, "lyapunov-consumer-shutdown");
 
                 Runtime.getRuntime().addShutdownHook(shutdownHook);
@@ -162,6 +161,8 @@ public final class KafkaInboxConsumerCli {
                             }
                         } catch (InterruptedException interrupted) {
                             Thread.currentThread().interrupt();
+                            break;
+                        } catch (WakeupException wakeup) {
                             break;
                         } catch (Exception cycleFailure) {
                             if (cycleFailure instanceof InterruptedException) {

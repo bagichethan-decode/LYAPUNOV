@@ -13,6 +13,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.MockConsumer;
 import org.apache.kafka.clients.consumer.OffsetResetStrategy;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.errors.WakeupException;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.ProducerConfig;
@@ -144,6 +145,32 @@ class KafkaInboxConsumerTest {
              Statement statement = connection.createStatement()) {
             statement.execute(
                 "TRUNCATE TABLE inbox_test_effects, consumer_inbox, consumer_dead_letters, consumer_processed_events"
+            );
+        }
+    }
+
+    @Test
+    void wakeupInterruptsPollAndDoesNotEnterProcessing() throws Exception {
+        String topic = "lyapunov-wakeup-" + UUID.randomUUID();
+        TopicPartition partition = new TopicPartition(topic, 0);
+
+        MockConsumer<String, String> mock =
+            new MockConsumer<>(OffsetResetStrategy.EARLIEST);
+        mock.updateBeginningOffsets(Map.of(partition, 0L));
+
+        try (KafkaInboxConsumer consumer = new KafkaInboxConsumer(
+            mock,
+            topic,
+            "wakeup-" + UUID.randomUUID(),
+            processor,
+            (connection, record) -> fail("Wakeup must interrupt polling")
+        )) {
+            mock.rebalance(List.of(partition));
+            consumer.wakeup();
+
+            assertThrows(
+                WakeupException.class,
+                () -> consumer.processAvailable(Duration.ofMillis(100))
             );
         }
     }

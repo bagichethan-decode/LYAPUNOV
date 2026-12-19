@@ -329,6 +329,15 @@ public final class KafkaInboxConsumer implements AutoCloseable {
 
         return processedCount;
     }
+
+    /**
+     * Interrupt an in-flight poll without blocking or closing the consumer.
+     * This method is safe to call from a JVM shutdown hook; the Kafka
+     * consumer is closed on the thread that owns its polling loop.
+     */
+    public void wakeup() {
+        consumer.wakeup();
+    }
     private static String requiredHeader(
         ConsumerRecord<String, String> record,
         String headerName
