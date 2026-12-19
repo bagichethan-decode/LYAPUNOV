@@ -10,6 +10,7 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.common.errors.WakeupException;
+import org.apache.kafka.common.errors.WakeupException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -126,6 +127,7 @@ public final class KafkaInboxConsumerCli {
             );
 
             AtomicBoolean running = new AtomicBoolean(true);
+
             try (KafkaInboxConsumer consumer = new KafkaInboxConsumer(
                 consumerProperties,
                 topic,
@@ -159,6 +161,11 @@ public final class KafkaInboxConsumerCli {
                                     consumerName
                                 );
                             }
+                        } catch (WakeupException shutdownWakeup) {
+                            if (!running.get()) {
+                                break;
+                            }
+                            throw shutdownWakeup;
                         } catch (InterruptedException interrupted) {
                             Thread.currentThread().interrupt();
                             break;

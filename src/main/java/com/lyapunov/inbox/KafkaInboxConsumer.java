@@ -7,6 +7,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.errors.WakeupException;
 import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.slf4j.Logger;
@@ -273,6 +274,10 @@ public final class KafkaInboxConsumer implements AutoCloseable {
 
                 processedCount++;
 
+            } catch (WakeupException shutdownWakeup) {
+                rewindUncommittedRecords(batch, i, shutdownWakeup);
+                throw shutdownWakeup;
+
             } catch (Exception processingFailure) {
 
                 // Business failures are retried up to a durable, bounded attempt
@@ -402,6 +407,14 @@ public final class KafkaInboxConsumer implements AutoCloseable {
                 originalFailure.addSuppressed(seekFailure);
             }
         }
+    }
+
+    /**
+     * Request interruption of a blocking Kafka consumer operation.
+     * Safe to invoke from a shutdown-hook thread.
+     */
+    public void wakeup() {
+        consumer.wakeup();
     }
 
     @Override
