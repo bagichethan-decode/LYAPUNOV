@@ -1,0 +1,38 @@
+#!/bin/sh
+# LYAPUNOV cross-platform launcher (Linux, macOS, WSL, Git Bash).
+set -eu
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+DIST_DIR=$(dirname "$SCRIPT_DIR")
+
+JAR=""
+for candidate in "$DIST_DIR"/lib/*-all.jar; do
+    if [ -f "$candidate" ]; then
+        JAR=$candidate
+        break
+    fi
+done
+
+if [ -z "$JAR" ]; then
+    # Developer checkout fallback: run directly from Maven output.
+    for candidate in "$DIST_DIR"/../target/*-all.jar; do
+        if [ -f "$candidate" ]; then
+            JAR=$candidate
+            break
+        fi
+    done
+fi
+
+if [ -z "$JAR" ]; then
+    echo "lyapunov: no shaded jar found. Build with ./mvnw -DskipTests package" >&2
+    exit 1
+fi
+
+if ! command -v java >/dev/null 2>&1; then
+    echo "lyapunov: Java 21 or newer is required on PATH" >&2
+    exit 1
+fi
+
+# JAVA_OPTS is intentionally word-split so callers can pass JVM flags.
+# shellcheck disable=SC2086
+exec java ${JAVA_OPTS:-} -jar "$JAR" "$@"

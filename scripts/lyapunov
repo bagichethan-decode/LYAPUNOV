@@ -1,0 +1,30 @@
+#!/bin/sh
+# LYAPUNOV developer launcher for Linux, macOS and WSL.
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+
+if [ -x "$ROOT/src/main/dist/bin/lyapunov" ]; then
+    exec "$ROOT/src/main/dist/bin/lyapunov" "$@"
+fi
+
+JAR=""
+for candidate in "$ROOT"/target/*-all.jar; do
+    if [ -f "$candidate" ]; then
+        JAR=$candidate
+        break
+    fi
+done
+
+if [ -z "$JAR" ]; then
+    echo "lyapunov: no shaded jar found. Run ./mvnw -DskipTests package" >&2
+    exit 1
+fi
+
+if ! command -v java >/dev/null 2>&1; then
+    echo "lyapunov: Java 21 or newer is required on PATH" >&2
+    exit 1
+fi
+
+# shellcheck disable=SC2086
+exec java ${JAVA_OPTS:-} -jar "$JAR" "$@"

@@ -1,0 +1,160 @@
+# LYAPUNOV installation
+
+LYAPUNOV supports three installation paths:
+
+1. **Docker Compose** for the complete local platform.
+2. **Source install** for development on Linux, macOS, WSL and Windows.
+3. **Binary distribution** (`.zip` / `.tar.gz`) for machines without the source tree.
+
+All paths require **Java 21** for the CLI tools. Docker Compose also requires Docker Desktop or Docker Engine with the Compose plugin.
+
+---
+
+## 1. Docker Compose (recommended for the full stack)
+
+```bash
+git clone https://github.com/bagichethan-decode/LYAPUNOV.git
+cd LYAPUNOV
+docker compose up --build -d
+docker compose ps
+```
+
+Verify the local APIs:
+
+```bash
+curl http://127.0.0.1:8080/api/v1/health
+curl http://127.0.0.1:8081/health
+```
+
+Useful ports:
+
+| Service | Address | Purpose |
+| --- | --- | --- |
+| Health API | `127.0.0.1:8080` | Health and readiness |
+| Reliability API | `127.0.0.1:8081` | Event creation and operations |
+| Kafka | `localhost:9092` | Broker bootstrap server |
+| PostgreSQL | `localhost:5432` | Outbox, inbox and heartbeat state |
+| Prometheus | `127.0.0.1:9090` | Metrics and alerts |
+| Grafana | `127.0.0.1:3000` | Worker and reliability dashboards |
+
+The default development credentials are `lyapunov` / `password` for PostgreSQL and `admin` / `admin` for Grafana. Override them with `POSTGRES_PASSWORD` and `GRAFANA_PASSWORD`.
+
+---
+
+## 2. Source install
+
+### Linux, macOS and WSL
+
+```bash
+git clone https://github.com/bagichethan-decode/LYAPUNOV.git
+cd LYAPUNOV
+./scripts/install-lyapunov.sh
+"$HOME/.local/bin/lyapunov" --version
+```
+
+The installer builds the shaded jar, installs it under `${LYAPUNOV_HOME:-$HOME/.lyapunov}` and writes a shim to `${LYAPUNOV_BIN:-$HOME/.local/bin}`. Add that directory to `PATH` to use `lyapunov` without a full path:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+### Windows (PowerShell)
+
+```powershell
+git clone https://github.com/bagichethan-decode/LYAPUNOV.git
+cd LYAPUNOV
+.\scripts\install-lyapunov.ps1
+& "$env:USERPROFILE\.lyapunov\bin\lyapunov.cmd" --version
+```
+
+The Windows installer places launchers under `%USERPROFILE%\.lyapunov\bin` by default and adds that directory to the user `PATH` when possible. Open a new terminal after installation.
+
+### Developer launcher (no install)
+
+If you only want to run from a checkout:
+
+```bash
+./mvnw -DskipTests package
+./scripts/lyapunov --help
+```
+
+```powershell
+.\mvnw.cmd -DskipTests package
+.\scripts\lyapunov.cmd --help
+```
+
+The launchers are version-agnostic: they select the newest `target/*-all.jar`.
+
+---
+
+## 3. Binary distribution
+
+Each successful `package` build produces:
+
+- `target/lyapunov-<version>-bin.zip` (Windows and general use)
+- `target/lyapunov-<version>-bin.tar.gz` (Linux, macOS and WSL)
+
+The archive contains:
+
+```text
+lyapunov-<version>/
+├── bin/lyapunov          # POSIX launcher
+├── bin/lyapunov.cmd      # Windows launcher
+├── lib/lyapunov-<version>-all.jar
+├── LICENSE
+├── README.md
+├── CHANGELOG.md
+└── docs/*.md
+```
+
+### Linux, macOS and WSL
+
+```bash
+tar -xzf lyapunov-0.1.0-SNAPSHOT-bin.tar.gz
+cd lyapunov-0.1.0-SNAPSHOT
+./bin/lyapunov --version
+```
+
+To make it global:
+
+```bash
+export PATH="$PWD/bin:$PATH"
+lyapunov --version
+```
+
+### Windows (PowerShell)
+
+```powershell
+Expand-Archive .\lyapunov-0.1.0-SNAPSHOT-bin.zip -DestinationPath .
+cd .\lyapunov-0.1.0-SNAPSHOT
+.\bin\lyapunov.cmd --version
+```
+
+`JAVA_OPTS` is honoured by both launchers, for example:
+
+```bash
+JAVA_OPTS="-Xmx1g" ./bin/lyapunov --help
+```
+
+```powershell
+$env:JAVA_OPTS = "-Xmx1g"
+.\bin\lyapunov.cmd --help
+```
+
+---
+
+## Configuration
+
+The CLI talks to the Reliability API unless a command uses the database directly.
+
+| Variable | Default | Used by |
+| --- | --- | --- |
+| `LYAPUNOV_API_URL` | `http://127.0.0.1:8081` | `lyapunov status`, `workers`, `events` |
+| `LYAPUNOV_JDBC_URL` | `jdbc:postgresql://localhost:5432/lyapunov` | chaos, metrics, evidence, benchmarks |
+| `LYAPUNOV_DB_USER` | `lyapunov` | chaos, metrics, evidence, benchmarks |
+| `LYAPUNOV_DB_PASSWORD` | `password` | chaos, metrics, evidence, benchmarks |
+| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | worker, consumer, evidence |
+| `LYAPUNOV_KAFKA_TOPIC` | `lyapunov.events` | worker, consumer, evidence |
+| `LYAPUNOV_CLASSPATH` | detected from `target/` | evidence harness subprocesses |
+
+See [RELEASE_AND_PACKAGING.md](RELEASE_AND_PACKAGING.md) for artifact verification and [RELIABILITY_EVIDENCE.md](RELIABILITY_EVIDENCE.md) for fault injection and evidence runs.

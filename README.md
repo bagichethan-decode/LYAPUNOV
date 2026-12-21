@@ -21,7 +21,9 @@ In distributed systems, events can be lost, delivered more than once, processed 
 - **Idempotent consumer** using a PostgreSQL inbox (`consumer_inbox`) and a projection (`consumer_processed_events`)
 - **Bounded poison-pill handling** with durable attempt counts in `consumer_dead_letters`
 - **Two verification paths**: a live end-to-end verifier and a deterministic in-memory fault simulator
-- **Observability** through worker heartbeats, Prometheus textfile metrics, and a provisioned Grafana dashboard
+- **Cross-process fault injection** through a durable PostgreSQL control channel, including real worker process crashes
+- **Real-process recovery evidence** that launches, fails, restarts and verifies an actual worker process
+- **Observability** through worker heartbeats, retry/DLQ/latency/recovery metrics, Prometheus alerts and provisioned Grafana dashboards
 
 **Delivery model:** at-least-once delivery with consumer-side database deduplication. This provides effectively-once database processing per `(consumer_name, event_id)`; it does not guarantee exactly-once execution of arbitrary external side effects.
 
@@ -36,6 +38,11 @@ flowchart TD
     W -->|"publish (lyapunov-* headers)"| E[("Apache Kafka<br/>lyapunov.events")]
     W --> K[("worker_heartbeats")]
     K --> M["Metrics Updater"] --> N["node-exporter"] --> P["Prometheus"] --> G["Grafana"]
+    CQ[("chaos_commands")] --> W
+    CQ --> F
+    X["ReliabilityEvidenceCli"] -->|"launches / kills / restarts"| W
+    X --> CQ
+    X --> ER["JSON + Markdown evidence"]
     E --> F["Kafka Inbox Consumer"]
     F --> G2[("consumer_inbox +<br/>consumer_processed_events")]
     F --> D[("consumer_dead_letters")]
@@ -71,14 +78,15 @@ See [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md) for the full service and co
 7. **Schema:** `docker/init.sql` is the single source of truth. Services also apply it idempotently at startup (`SchemaBootstrap`), so existing Docker volumes pick up new tables without being recreated.
 8. **Verification:** `ReliabilityVerifier` compares `outbox_events` against live Kafka headers and exits non-zero on missing, duplicate, unexpected, or out-of-order events. `ExperimentRunner` is a separate deterministic in-memory simulator.
 
-## Fault Verification: Two Distinct Modes
+## Fault Verification: Three Distinct Modes
 
 | Mode | Class | What it does | Scope |
 | --- | --- | --- | --- |
 | **Live verification** | `com.lyapunov.verifier.ReliabilityVerifier` | Reads expected events from PostgreSQL `outbox_events`, consumes actual Kafka records, parses `lyapunov-*` headers, compares with `EventVerifier` | Requires running PostgreSQL + Kafka (or the Compose stack) |
 | **Deterministic simulation** | `com.lyapunov.verifier.ExperimentRunner` | Generates a synthetic in-memory event stream, injects `DROP`, `DUPLICATE`, or `REORDER`, verifies the report, writes JSON | **Simulation only** — no Kafka or PostgreSQL involved |
+| **Real-process evidence** | `com.lyapunov.evidence.ReliabilityEvidenceCli` | Launches the actual worker OS process, injects broker outage and worker crash through PostgreSQL, observes retries/recovery, restarts the process and verifies Kafka | Requires running PostgreSQL + Kafka and a packaged jar |
 
-The simulation tool is useful for validating the verifier and report pipeline, but it is not evidence that the live pipeline survived an infrastructure fault. Live verification reports only what is observable at check time. Neither mode injects broker crashes, container kills, or network partitions automatically.
+The simulation validates verifier logic but is not infrastructure evidence. Live verification reports only what is observable at check time. The evidence harness is the real fault-injection path: a `ChaosException` makes publishing genuinely fail, and `WORKER_CRASH` makes the worker process exit with code `70` before a new process drains the queued events. See [docs/RELIABILITY_EVIDENCE.md](docs/RELIABILITY_EVIDENCE.md).
 
 ## Technology Stack
 
@@ -100,6 +108,8 @@ The simulation tool is useful for validating the verifier and report pipeline, b
 - Java 21
 - Docker Desktop (running)
 - Git
+
+For binary installation, source installation and environment variables, see [docs/INSTALLATION.md](docs/INSTALLATION.md).
 
 ### Start the stack
 
@@ -161,6 +171,27 @@ docker compose run --rm --no-deps \
 
 This writes a JSON report under `reports/experiments` inside the container. For local runs, use the shaded CLI jar or `mvn` classpath as described in the docs.
 
+### Run real-process failure and recovery evidence
+
+Build the jar, start PostgreSQL and Kafka, and stop the long-lived Compose worker/consumer so the harness owns the process under test:
+
+```bash
+./mvnw -DskipTests package
+docker compose up -d postgres kafka
+docker compose stop worker consumer
+
+export LYAPUNOV_JDBC_URL='jdbc:postgresql://localhost:5432/lyapunov'
+export LYAPUNOV_DB_USER='lyapunov'
+export LYAPUNOV_DB_PASSWORD='password'
+export KAFKA_BOOTSTRAP_SERVERS='localhost:9092'
+
+java -cp target/lyapunov-0.1.0-SNAPSHOT-all.jar \
+  com.lyapunov.evidence.ReliabilityEvidenceCli \
+  --report-dir reports/evidence
+```
+
+A `PASS` verdict means the worker was observed before the fault, retried a real broker outage, recovered, exited with code `70` on an injected crash, stayed queued while down, drained after restart, and produced an exactly-once ordered Kafka stream. Reports are written to `reports/evidence`. Details are in [docs/RELIABILITY_EVIDENCE.md](docs/RELIABILITY_EVIDENCE.md).
+
 ### Build and test
 
 Windows:
@@ -191,36 +222,47 @@ lyapunov status
 lyapunov workers list
 lyapunov events create --aggregate-type ... --aggregate-id ... --event-type ... --payload ...
 lyapunov events dead --limit 50 --offset 0
+lyapunov chaos status
+lyapunov chaos arm BROKER_OUTAGE 5000 --by operator
+lyapunov chaos clear
 ```
 
 The CLI talks to the Reliability API (default `http://127.0.0.1:8081`, override with `--api-url` or `LYAPUNOV_API_URL`). `lyapunov --version` reports `LYAPUNOV 0.1.0-SNAPSHOT`, read from the Maven-filtered build version.
 
 ### Monitoring
 
-- Prometheus: `http://127.0.0.1:9090`
+- Prometheus: `http://127.0.0.1:9090` (`/api/v1/alerts` includes LYAPUNOV reliability alerts)
 - Grafana: `http://127.0.0.1:3000` (default development login `admin` / `admin`, override with `GRAFANA_PASSWORD`)
-- Worker metrics textfile: written by `metrics-updater`, exposed by `node-exporter`
+- Worker metrics textfile: `lyapunov-workers.prom`, written by `metrics-updater` and exposed by `node-exporter`
+- Reliability metrics textfile: `lyapunov-reliability.prom`, covering retries, DLQ counts, latency and recovery candidates
+- Dashboards: `LYAPUNOV Worker Metrics` and `LYAPUNOV Reliability: Retry, DLQ, Latency and Recovery`
 
 ## Project Structure
 
 ```text
 LYAPUNOV/
 ├── docker/
-│   ├── grafana/                 # provisioned datasource + worker dashboard
+│   ├── grafana/                 # provisioned datasource + worker/reliability dashboards
 │   ├── prometheus/              # scrape config + alert rules
 │   ├── migrations/              # V006 worker heartbeats
 │   └── init.sql                 # single-source schema (also packaged on classpath)
 ├── docs/                        # component, API, operations and development docs
-├── reports/                     # committed example experiment reports
+├── reports/
+│   ├── evidence/                # committed real-process and benchmark evidence
+│   └── experiments/             # committed deterministic simulation reports
 ├── scripts/
 │   ├── legacy/                  # historical batch overlay scripts (reference only)
 │   ├── install-lyapunov.ps1
+│   ├── install-lyapunov.sh
+│   ├── lyapunov
 │   └── lyapunov.cmd
 ├── src/main/java/com/lyapunov/
 │   ├── api/                     # ReliabilityApiServer (REST API)
 │   ├── benchmark/               # database inbox load benchmark
+│   ├── chaos/                   # fault model, controller and DB control channel
 │   ├── cli/                     # unified CLI + service entry points
 │   ├── config/                  # environment helpers
+│   ├── evidence/                # real-process evidence harness and reports
 │   ├── failure/                 # failure fingerprinting
 │   ├── health/                  # health probes + Health API server
 │   ├── inbox/                   # inbox consumer, processor and projection
@@ -231,10 +273,12 @@ LYAPUNOV/
 │   ├── verifier/                # live verifier + simulation harness
 │   └── worker/                  # relay worker + Kafka publisher
 ├── src/main/resources/
-│   ├── db/migration/            # V007, V008 (mirror init.sql sections)
+│   ├── db/migration/            # V007–V009 (mirror init.sql sections)
 │   ├── logback.xml
 │   └── lyapunov-version.properties
 ├── src/test/                    # unit + Testcontainers integration tests
+├── src/assembly/                # zip/tar.gz distribution descriptor
+├── src/main/dist/bin/           # POSIX + Windows distribution launchers
 ├── docker-compose.yml
 ├── Dockerfile
 └── pom.xml
@@ -242,6 +286,8 @@ LYAPUNOV/
 
 ## Documentation
 
+- [Documentation index](docs/README.md)
+- [Installation](docs/INSTALLATION.md) and [release/packaging](docs/RELEASE_AND_PACKAGING.md)
 - [Infrastructure & Compose services](docs/INFRASTRUCTURE.md)
 - [REST API](docs/REST_API.md)
 - [Consumer inbox, deduplication and dead letters](docs/CONSUMER_INBOX_IDEMPOTENCY.md)
@@ -251,6 +297,7 @@ LYAPUNOV/
 - [Prometheus worker metrics](docs/PROMETHEUS_WORKER_METRICS.md)
 - [Outbox status and observability](docs/OUTBOX_STATUS_AND_OBSERVABILITY.md)
 - [Failure fingerprinting](docs/FAILURE_FINGERPRINTING.md)
+- [Reliability evidence and fault injection](docs/RELIABILITY_EVIDENCE.md)
 - [Load testing and failure injection](docs/LOAD_TESTING_AND_FAILURE_INJECTION.md)
 - [Development history](docs/DEVELOPMENT_LOG.md)
 
@@ -258,8 +305,9 @@ LYAPUNOV/
 
 - The REST APIs are unauthenticated local-development interfaces and are bound to `127.0.0.1` in Compose. Do not expose them publicly.
 - Kafka and PostgreSQL run as single-node containers; this is not a production HA deployment.
-- `ExperimentRunner` is an in-memory simulation. The live verifier checks an observable snapshot and does not itself inject faults.
+- `ExperimentRunner` is an in-memory simulation and the live verifier checks an observable snapshot. Real faults are injected by `ReliabilityEvidenceCli` / `lyapunov chaos`, not by those two tools.
 - The live verifier compares every `outbox_events` row with what is currently retained in Kafka. Events older than Kafka's retention window (7 days by default) or events whose Kafka volume was reset are reported as missing even though the outbox still records them as `PUBLISHED`. Run it against a freshly started stack, or compare a bounded window, when old history exists.
-- `InboxLoadBenchmark` measures database inbox operations only, not end-to-end pipeline throughput.
+- `InboxLoadBenchmark` measures database inbox operations only, not end-to-end pipeline throughput. Real-process evidence is measured separately by `ReliabilityEvidenceCli`.
 - There is no operator CLI for replaying `consumer_dead_letters`; they are inspected directly in PostgreSQL.
-- The project version is `0.1.0-SNAPSHOT`; it has not been through a release process.
+- Chaos faults are bounded operational tests for local/staging environments. Do not arm `WORKER_CRASH` or `CONSUMER_STALL` against production services.
+- The project version is `0.1.0-SNAPSHOT`; tagged releases are handled by [.github/workflows/release.yml](.github/workflows/release.yml).

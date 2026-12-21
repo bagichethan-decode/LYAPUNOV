@@ -1,24 +1,22 @@
 @echo off
-setlocal
+setlocal EnableExtensions
+rem LYAPUNOV developer launcher. Prefer a built shaded jar of any version.
 
-for %%I in ("%~dp0..") do set "ROOT=%%~fI"
+set "ROOT=%~dp0.."
+set "JAR="
 
-set "JAR=%ROOT%\target\lyapunov-0.1.0-SNAPSHOT-all.jar"
+for %%F in ("%ROOT%\target\*-all.jar") do if not defined JAR set "JAR=%%~fF"
 
-if not exist "%JAR%" (
-    echo LYAPUNOV executable JAR not found:
-    echo %JAR%
-    echo.
-    echo Build it using:
-    echo mvnw.cmd clean package
+if not defined JAR (
+    echo lyapunov: no shaded jar found. Run .\mvnw.cmd -DskipTests package 1>&2
     exit /b 1
 )
 
 where java >nul 2>nul
 if errorlevel 1 (
-    echo Java was not found on PATH.
+    echo lyapunov: Java 21 or newer is required on PATH 1>&2
     exit /b 1
 )
 
-java -jar "%JAR%" %*
+java %JAVA_OPTS% -jar "%JAR%" %*
 exit /b %ERRORLEVEL%
