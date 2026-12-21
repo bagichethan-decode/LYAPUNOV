@@ -341,6 +341,7 @@ public final class PublishWindowEvidenceCli {
             stopQuietly(consumer);
             stopQuietly(replayWorker);
             stopQuietly(crashWorker);
+            markWorkerStoppedQuietly(dataSource, config.workerId());
             closeQuietly(admin);
             closeQuietly(dataSource);
         }
@@ -714,6 +715,30 @@ public final class PublishWindowEvidenceCli {
     private static void require(boolean condition, String message) {
         if (!condition) {
             throw new IllegalStateException(message);
+        }
+    }
+
+    private static void markWorkerStoppedQuietly(
+        HikariDataSource dataSource,
+        String workerId
+    ) {
+        if (dataSource == null || dataSource.isClosed()) {
+            return;
+        }
+        String sql = """
+            UPDATE worker_heartbeats
+               SET status = 'STOPPED', last_seen_at = clock_timestamp()
+             WHERE worker_id = ? AND status <> 'STOPPED'
+            """;
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, workerId);
+            statement.executeUpdate();
+        } catch (Exception failure) {
+            System.err.println(
+                "publish-window-evidence: could not mark worker heartbeat "
+                    + "STOPPED: " + failure.getMessage()
+            );
         }
     }
 

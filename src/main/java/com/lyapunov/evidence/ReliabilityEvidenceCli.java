@@ -387,6 +387,7 @@ public final class ReliabilityEvidenceCli {
         } finally {
             commandsClearQuietly(dataSource);
             stopQuietly(worker);
+            markWorkerStoppedQuietly(dataSource, config.workerId);
             closeQuietly(observer);
             closeQuietly(admin);
             closeQuietly(dataSource);
@@ -784,6 +785,30 @@ public final class ReliabilityEvidenceCli {
 
     private static long elapsedMillis(long startNanos) {
         return Duration.ofNanos(System.nanoTime() - startNanos).toMillis();
+    }
+
+    private static void markWorkerStoppedQuietly(
+        HikariDataSource dataSource,
+        String workerId
+    ) {
+        if (dataSource == null || dataSource.isClosed()) {
+            return;
+        }
+        String sql = """
+            UPDATE worker_heartbeats
+               SET status = 'STOPPED', last_seen_at = clock_timestamp()
+             WHERE worker_id = ? AND status <> 'STOPPED'
+            """;
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, workerId);
+            statement.executeUpdate();
+        } catch (Exception failure) {
+            System.err.println(
+                "evidence: could not mark worker heartbeat STOPPED: "
+                    + failure.getMessage()
+            );
+        }
     }
 
     private static void commandsClearQuietly(HikariDataSource dataSource) {
