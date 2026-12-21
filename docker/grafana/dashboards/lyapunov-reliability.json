@@ -33,12 +33,12 @@
     {
       "id": 3,
       "type": "timeseries",
-      "title": "Dead letters and consumer backlog",
+      "title": "Dead letters and unprocessed consumer inbox rows",
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
       "targets": [
         { "refId": "A", "expr": "lyapunov_outbox_dead_letters", "legendFormat": "relay DLQ" },
         { "refId": "B", "expr": "lyapunov_consumer_dead_letters_total", "legendFormat": "consumer DLQ" },
-        { "refId": "C", "expr": "lyapunov_consumer_backlog", "legendFormat": "consumer backlog" }
+        { "refId": "C", "expr": "lyapunov_consumer_inbox_unprocessed", "legendFormat": "unprocessed inbox rows" }
       ]
     },
     {

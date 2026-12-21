@@ -60,7 +60,7 @@ public final class ReliabilityMetricsRepository {
                        FROM outbox_events) AS max_retry_count,
                     (SELECT COUNT(*) FROM consumer_dead_letters) AS consumer_dlq,
                     (SELECT COUNT(*) FROM consumer_inbox
-                      WHERE processed_at IS NULL) AS consumer_backlog,
+                      WHERE processed_at IS NULL) AS consumer_inbox_unprocessed,
                     (SELECT COALESCE(EXTRACT(EPOCH FROM
                         (clock_timestamp() - MIN(created_at))), 0)
                        FROM outbox_events WHERE status = 'PENDING'
@@ -100,7 +100,7 @@ public final class ReliabilityMetricsRepository {
                 result.getLong("expired_claims"),
                 result.getLong("max_retry_count"),
                 result.getLong("consumer_dlq"),
-                result.getLong("consumer_backlog"),
+                result.getLong("consumer_inbox_unprocessed"),
                 result.getDouble("oldest_pending_age"),
                 result.getDouble("oldest_claimed_age"),
                 result.getDouble("oldest_dead_age"),

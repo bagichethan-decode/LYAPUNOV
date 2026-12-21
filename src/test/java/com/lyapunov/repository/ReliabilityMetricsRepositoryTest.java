@@ -55,7 +55,7 @@ class ReliabilityMetricsRepositoryTest {
         assertEquals(9, snapshot.retriesTotal());
         assertEquals(7, snapshot.maxRetryCount());
         assertEquals(1, snapshot.consumerDeadLetters());
-        assertEquals(1, snapshot.consumerBacklog());
+        assertEquals(1, snapshot.consumerInboxUnprocessed());
         assertEquals(2, snapshot.deadLettersTotal());
         assertTrue(snapshot.oldestPendingAgeSeconds() >= 0);
         assertTrue(snapshot.oldestClaimedAgeSeconds() >= 0);

@@ -26,6 +26,8 @@ class ReliabilityMetricsFormatterTest {
         assertTrue(text.contains("lyapunov_outbox_retries_due 2"));
         assertTrue(text.contains("lyapunov_outbox_expired_claims 1"));
         assertTrue(text.contains("lyapunov_consumer_dead_letters_total 5"));
+        assertTrue(text.contains("lyapunov_consumer_inbox_unprocessed 6"));
+        assertTrue(text.contains("not Kafka group lag"));
         assertTrue(text.contains("lyapunov_reliability_dead_letters_total 7"));
         assertTrue(text.contains("lyapunov_reliability_recovery_candidates 3"));
         assertTrue(text.contains("lyapunov_outbox_oldest_pending_age_seconds 12.345"));

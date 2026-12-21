@@ -52,9 +52,9 @@ public final class ReliabilityMetricsFormatter {
         counter(out, "lyapunov_consumer_dead_letters_total",
             "Consumer-side dead letters recorded in PostgreSQL.",
             s -> Long.toString(s.consumerDeadLetters()), snapshot);
-        gauge(out, "lyapunov_consumer_backlog",
-            "Consumer inbox rows received but not yet processed.",
-            s -> Long.toString(s.consumerBacklog()), snapshot);
+        gauge(out, "lyapunov_consumer_inbox_unprocessed",
+            "Database-visible consumer inbox rows not yet processed; not Kafka group lag.",
+            s -> Long.toString(s.consumerInboxUnprocessed()), snapshot);
         gauge(out, "lyapunov_reliability_dead_letters_total",
             "All dead letters across relay and consumer.",
             s -> Long.toString(s.deadLettersTotal()), snapshot);
@@ -129,7 +129,7 @@ public final class ReliabilityMetricsFormatter {
             snapshot.deadOutbox(), snapshot.skipped(), snapshot.retriesTotal(),
             snapshot.retriesDue(), snapshot.expiredClaims(),
             snapshot.maxRetryCount(), snapshot.consumerDeadLetters(),
-            snapshot.consumerBacklog()
+            snapshot.consumerInboxUnprocessed()
         };
         for (long value : counters) {
             if (value < 0) {

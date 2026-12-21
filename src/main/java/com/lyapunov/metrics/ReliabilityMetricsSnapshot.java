@@ -19,7 +19,7 @@ import java.time.Instant;
  * @param expiredClaims claims whose lease expired (recovery candidates)
  * @param maxRetryCount highest retry count observed
  * @param consumerDeadLetters consumer-side dead letters
- * @param consumerBacklog consumer inbox rows not yet processed
+ * @param consumerInboxUnprocessed database-visible inbox rows not yet processed; not Kafka group lag
  * @param oldestPendingAgeSeconds age of the oldest pending event
  * @param oldestClaimedAgeSeconds age of the oldest claimed event
  * @param oldestDeadAgeSeconds age of the oldest dead outbox event
@@ -37,7 +37,7 @@ public record ReliabilityMetricsSnapshot(
     long expiredClaims,
     long maxRetryCount,
     long consumerDeadLetters,
-    long consumerBacklog,
+    long consumerInboxUnprocessed,
     double oldestPendingAgeSeconds,
     double oldestClaimedAgeSeconds,
     double oldestDeadAgeSeconds,

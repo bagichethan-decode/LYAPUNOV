@@ -67,10 +67,10 @@ groups:
         annotations:
           summary: "Oldest pending LYAPUNOV event has waited over five minutes"
 
-      - alert: LyapunovConsumerBacklogHigh
-        expr: lyapunov_consumer_backlog > 100
+      - alert: LyapunovConsumerInboxUnprocessedHigh
+        expr: lyapunov_consumer_inbox_unprocessed > 100
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: "LYAPUNOV consumer inbox backlog is growing"
+          summary: "LYAPUNOV consumer inbox has unprocessed database rows (not Kafka lag)"
