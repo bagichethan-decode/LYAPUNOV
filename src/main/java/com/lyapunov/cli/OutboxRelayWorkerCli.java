@@ -1,5 +1,8 @@
 package com.lyapunov.cli;
 
+import com.lyapunov.chaos.ChaosControlService;
+import com.lyapunov.chaos.ChaosController;
+import com.lyapunov.chaos.ChaosFault;
 import com.lyapunov.config.Env;
 import com.lyapunov.repository.OutboxRepository;
 import com.lyapunov.repository.WorkerHeartbeatRepository;
@@ -82,7 +85,14 @@ public final class OutboxRelayWorkerCli {
         System.out.println("========================================");
 
         try (HikariDataSource dataSource =
-                 new HikariDataSource(databaseConfig)) {
+                 new HikariDataSource(databaseConfig);
+             ChaosControlService chaosControl = new ChaosControlService(
+                 dataSource,
+                 ChaosController.global(),
+                 Duration.ofSeconds(1)
+             )) {
+
+            chaosControl.start();
 
             com.lyapunov.schema.SchemaBootstrap.apply(dataSource);
 
@@ -118,6 +128,37 @@ public final class OutboxRelayWorkerCli {
                 instanceId,
                 Duration.ofSeconds(heartbeatSeconds)
             );
+
+            // A crash fault exits this OS process so restart/recovery is
+            // observable by an external harness, not just an in-process flag.
+            // Mark the heartbeat STOPPED first so observers can distinguish a
+            // deliberate injected crash from a silent host failure.
+            Thread crashWatchdog = new Thread(() -> {
+                while (!Thread.currentThread().isInterrupted()) {
+                    try {
+                        if (ChaosController.global().inject(
+                            ChaosFault.WORKER_CRASH
+                        )) {
+                            System.out.println(
+                                "Chaos worker crash injected; exiting with 70"
+                            );
+                            try {
+                                worker.close();
+                            } catch (Exception failure) {
+                                System.err.println(
+                                    "Chaos worker shutdown failed: " + failure
+                                );
+                            }
+                            System.exit(70);
+                        }
+                        Thread.sleep(100);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+            }, "lyapunov-chaos-crash");
+            crashWatchdog.setDaemon(true);
+            crashWatchdog.start();
 
             Thread runner = Thread.currentThread();
 

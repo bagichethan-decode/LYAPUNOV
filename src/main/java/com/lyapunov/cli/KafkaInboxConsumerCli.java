@@ -1,5 +1,8 @@
 package com.lyapunov.cli;
 
+import com.lyapunov.chaos.ChaosControlService;
+import com.lyapunov.chaos.ChaosController;
+import com.lyapunov.chaos.ChaosFault;
 import com.lyapunov.config.Env;
 import com.lyapunov.inbox.JdbcInboxProcessor;
 import com.lyapunov.inbox.JdbcKafkaInboxWork;
@@ -97,7 +100,14 @@ public final class KafkaInboxConsumerCli {
         System.out.println("Max poll interval (ms): " + maxPollIntervalMillis);
         System.out.println("========================================");
 
-        try (HikariDataSource dataSource = new HikariDataSource(databaseConfig)) {
+        try (HikariDataSource dataSource = new HikariDataSource(databaseConfig);
+             ChaosControlService chaosControl = new ChaosControlService(
+                 dataSource,
+                 ChaosController.global(),
+                 Duration.ofSeconds(1)
+             )) {
+
+            chaosControl.start();
             SchemaBootstrap.apply(dataSource);
 
             JdbcInboxProcessor inboxProcessor = new JdbcInboxProcessor(dataSource);
@@ -150,6 +160,13 @@ public final class KafkaInboxConsumerCli {
 
                     while (running.get() && !Thread.currentThread().isInterrupted()) {
                         try {
+                            if (ChaosController.global().inject(
+                                ChaosFault.CONSUMER_STALL
+                            )) {
+                                log.warn("Chaos consumer stall injected");
+                                Thread.sleep(2000);
+                            }
+
                             int processed = consumer.processAvailable(
                                 Duration.ofMillis(pollTimeoutMillis)
                             );

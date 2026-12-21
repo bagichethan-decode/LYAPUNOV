@@ -1,5 +1,8 @@
 package com.lyapunov.worker;
 
+import com.lyapunov.chaos.ChaosController;
+import com.lyapunov.chaos.ChaosException;
+import com.lyapunov.chaos.ChaosFault;
 import com.lyapunov.model.OutboxEvent;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.Producer;
@@ -13,16 +16,26 @@ import java.util.concurrent.TimeUnit;
 public final class KafkaEventPublisher implements EventPublisher {
     private final Producer<String, String> producer;
     private final String topic;
+    private final ChaosController chaos;
 
     public KafkaEventPublisher(Properties properties, String topic) {
-        this(new KafkaProducer<>(validated(properties)), topic);
+        this(new KafkaProducer<>(validated(properties)), topic, ChaosController.global());
     }
 
     KafkaEventPublisher(Producer<String, String> producer, String topic) {
+        this(producer, topic, ChaosController.global());
+    }
+
+    KafkaEventPublisher(
+        Producer<String, String> producer,
+        String topic,
+        ChaosController chaos
+    ) {
         if (producer == null) throw new IllegalArgumentException("producer must not be null");
         if (topic == null || topic.isBlank()) throw new IllegalArgumentException("topic must not be blank");
         this.producer = producer;
         this.topic = topic;
+        this.chaos = java.util.Objects.requireNonNull(chaos, "chaos must not be null");
     }
 
     private static Properties validated(Properties source) {
@@ -46,6 +59,17 @@ public final class KafkaEventPublisher implements EventPublisher {
     @Override
     public void publish(OutboxEvent event) throws Exception {
         if (event == null) throw new IllegalArgumentException("event must not be null");
+
+        if (chaos.inject(ChaosFault.BROKER_OUTAGE)) {
+            throw new ChaosException(
+                ChaosFault.BROKER_OUTAGE,
+                "broker unavailable"
+            );
+        }
+        if (chaos.inject(ChaosFault.SLOW_PUBLISH)) {
+            Thread.sleep(750);
+        }
+
         String key = event.aggregateType() + ":" + event.aggregateId();
         ProducerRecord<String, String> record =
             new ProducerRecord<>(topic, null, key, event.payload());

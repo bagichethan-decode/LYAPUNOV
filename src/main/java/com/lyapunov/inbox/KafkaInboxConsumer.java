@@ -1,5 +1,7 @@
 package com.lyapunov.inbox;
 
+import com.lyapunov.chaos.ChaosController;
+import com.lyapunov.chaos.ChaosFault;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -258,6 +260,24 @@ public final class KafkaInboxConsumer implements AutoCloseable {
 
             // Business processing failures must remain retryable.
             try {
+                // A duplicate delivery must be absorbed by the inbox key,
+                // never by a second projection write.
+                if (ChaosController.global().inject(
+                    ChaosFault.DUPLICATE_DELIVERY
+                )) {
+                    log.warn(
+                        "Chaos duplicate delivery injected for consumer={} eventId={}",
+                        consumerName,
+                        eventId
+                    );
+                    inboxProcessor.process(
+                        consumerName,
+                        eventId,
+                        eventType,
+                        connection -> work.execute(connection, record)
+                    );
+                }
+
                 inboxProcessor.process(
                     consumerName,
                     eventId,

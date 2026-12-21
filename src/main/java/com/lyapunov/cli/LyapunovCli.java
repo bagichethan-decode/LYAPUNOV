@@ -2,6 +2,7 @@ package com.lyapunov.cli;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.lyapunov.chaos.ChaosCli;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -25,7 +26,8 @@ import java.util.concurrent.Callable;
     subcommands = {
         LyapunovCli.StatusCommand.class,
         LyapunovCli.WorkersCommand.class,
-        LyapunovCli.EventsCommand.class
+        LyapunovCli.EventsCommand.class,
+        ChaosCli.class
     }
 )
 public final class LyapunovCli implements Runnable {
