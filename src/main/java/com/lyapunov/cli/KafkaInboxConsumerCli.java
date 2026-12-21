@@ -10,7 +10,6 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.common.errors.WakeupException;
-import org.apache.kafka.common.errors.WakeupException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -169,7 +168,7 @@ public final class KafkaInboxConsumerCli {
                         } catch (InterruptedException interrupted) {
                             Thread.currentThread().interrupt();
                             break;
-} catch (Exception cycleFailure) {
+                        } catch (Exception cycleFailure) {
                             if (cycleFailure instanceof InterruptedException) {
                                 Thread.currentThread().interrupt();
                                 break;
