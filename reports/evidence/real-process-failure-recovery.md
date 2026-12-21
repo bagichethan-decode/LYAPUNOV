@@ -1,9 +1,9 @@
 # Reliability evidence: real-process-failure-recovery
 
 - **Verdict:** PASS
-- **Started:** 2026-12-21T16:25:09.578970400Z
-- **Finished:** 2026-12-21T16:25:19.439452400Z
-- **Elapsed:** PT9.860482S
+- **Started:** 2026-12-21T16:34:05.984716400Z
+- **Finished:** 2026-12-21T16:34:15.478433300Z
+- **Elapsed:** PT9.4937169S
 
 ## Summary
 
@@ -11,7 +11,7 @@
 | --- | --- |
 | scenario | real-process failure and recovery |
 | workerId | lyapunov-evidence-worker |
-| topic | lyapunov-evidence-a12bee39-2eeb-499f-897d-6a4bb70db461 |
+| topic | lyapunov-evidence-d93acc7c-0049-4a6f-8ad8-ea1858a8a087 |
 | classpath | lyapunov-0.1.0-SNAPSHOT-all.jar |
 | expectedEvents | 12 |
 
@@ -22,11 +22,11 @@
 | injectedRetryEvents | 3 |
 | maxRetryCount | 1 |
 | chaosExceptionFingerprints | 3 |
-| outageRecoveryMillis | 586 |
-| restartRecoveryMillis | 1854 |
+| outageRecoveryMillis | 1020 |
+| restartRecoveryMillis | 1753 |
 | workerCrashExitCode | 70 |
 | reliability | true |
-| outboxRetriesTotal | 29 |
+| outboxRetriesTotal | 36 |
 | outboxDeadLetters | 0 |
 | consumerDeadLetters | 0 |
 | recoveryCandidates | 0 |
@@ -36,13 +36,13 @@
 
 | Step | Status | At | Details |
 | --- | --- | --- | --- |
-| worker_start | PASS | 2026-12-21T16:25:10.922435100Z | workerId=lyapunov-evidence-worker | Started OutboxRelayWorkerCli as an operating-system process
-| baseline_delivery | PASS | 2026-12-21T16:25:12.810705200Z | observedInKafka=6, publishedInDatabase=true, expected=6 | Worker published events before any fault was injected
-| fault_armed_broker_outage | PASS | 2026-12-21T16:25:12.816201800Z | fault=broker_outage, durationMillis=4000, commandId=7, expiresAt=2026-12-21T16:25:16.810705Z | Fault armed through the shared PostgreSQL control channel
-| fault_injected | PASS | 2026-12-21T16:25:14.486856900Z | maxRetryCount=1, chaosExceptionFingerprints=3, expectedRetries=3, fault=broker_outage, eventsRetried=3 | Broker outage caused real ChaosException failures and persisted retries
-| fault_recovery | PASS | 2026-12-21T16:25:14.911234600Z | recoveryMillis=586, publishedInDatabase=true, expected=3, observedInKafka=3 | Events retried and published after the fault was cleared
-| fault_armed_worker_crash | PASS | 2026-12-21T16:25:14.913261900Z | fault=worker_crash, durationMillis=4000, commandId=8, expiresAt=2026-12-21T16:25:18.911235Z | Fault armed through the shared PostgreSQL control channel
-| process_crash | PASS | 2026-12-21T16:25:15.841093600Z | exitCode=70, processExited=true, expectedExitCode=70, heartbeatStopped=true | WORKER_CRASH exited the real worker process with the injected code
-| events_queued_while_process_down | PASS | 2026-12-21T16:25:16.886889200Z | workerRunning=false, statuses={2a9b1918-a590-4da7-8139-baae27d5ca1a=PENDING, 9fa2b22e-1a9f-431e-b0e4-b0a97e210bb1=PENDING, 19bc6a35-96e4-46fa-be37-aa6cdca6c707=PENDING} | Events remained safely in PostgreSQL while the worker was down
-| process_recovery | PASS | 2026-12-21T16:25:18.746967600Z | publishedInDatabase=true, recoveryMillis=1854, workerRestarted=true, observedInKafka=3, downWindowMillis=2905, expected=3 | A fresh worker process drained the events queued during the outage
-| end_to_end_reliability | PASS | 2026-12-21T16:25:19.366829100Z | orderingViolations=[], expectedCount=12, observedCount=12, duplicates=[], missing=[], unexpected=[] | Every injected event was observed exactly once in order
+| worker_start | PASS | 2026-12-21T16:34:07.187679800Z | workerId=lyapunov-evidence-worker | Started OutboxRelayWorkerCli as an operating-system process
+| baseline_delivery | PASS | 2026-12-21T16:34:08.938309500Z | expected=6, publishedInDatabase=true, observedInKafka=6 | Worker published events before any fault was injected
+| fault_armed_broker_outage | PASS | 2026-12-21T16:34:08.944444800Z | durationMillis=4000, fault=broker_outage, expiresAt=2026-12-21T16:34:12.938310Z, commandId=9 | Fault armed through the shared PostgreSQL control channel
+| fault_injected | PASS | 2026-12-21T16:34:10.635127800Z | chaosExceptionFingerprints=3, maxRetryCount=1, eventsRetried=3, fault=broker_outage, expectedRetries=3 | Broker outage caused real ChaosException failures and persisted retries
+| fault_recovery | PASS | 2026-12-21T16:34:11.473016800Z | recoveryMillis=1020, observedInKafka=3, expected=3, publishedInDatabase=true | Events retried and published after the fault was cleared
+| fault_armed_worker_crash | PASS | 2026-12-21T16:34:11.478175600Z | durationMillis=4000, fault=worker_crash, expiresAt=2026-12-21T16:34:15.473017Z, commandId=10 | Fault armed through the shared PostgreSQL control channel
+| process_crash | PASS | 2026-12-21T16:34:12.031123900Z | exitCode=70, heartbeatStopped=true, expectedExitCode=70, processExited=true | WORKER_CRASH exited the real worker process with the injected code
+| events_queued_while_process_down | PASS | 2026-12-21T16:34:13.078804800Z | workerRunning=false, statuses={ab9da297-7387-4b10-b5c8-8df3196f85d3=PENDING, e65f839c-e899-407d-ad55-7c552e455079=PENDING, 56d72203-8b02-4e73-94a9-a147f9cee1b2=PENDING} | Events remained safely in PostgreSQL while the worker was down
+| process_recovery | PASS | 2026-12-21T16:34:14.836450700Z | expected=3, downWindowMillis=2805, observedInKafka=3, workerRestarted=true, recoveryMillis=1753, publishedInDatabase=true | A fresh worker process drained the events queued during the outage
+| end_to_end_reliability | PASS | 2026-12-21T16:34:15.419327400Z | unexpected=[], missing=[], duplicates=[], observedCount=12, expectedCount=12, orderingViolations=[] | Every injected event was observed exactly once in order
