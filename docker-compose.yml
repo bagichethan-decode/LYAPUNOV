@@ -1,3 +1,6 @@
+# LOCAL DEMO ONLY. PostgreSQL uses a default development password and Kafka
+# listeners are plaintext. Host ports are bound to loopback; beyond local use,
+# supply secrets and TLS/SASL through environment-specific secure configuration.
 services:
   postgres:
     image: postgres:16-alpine
@@ -8,7 +11,7 @@ services:
       POSTGRES_USER: lyapunov
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
@@ -24,7 +27,7 @@ services:
     container_name: lyapunov-kafka
     restart: unless-stopped
     ports:
-      - "9092:9092"
+      - "127.0.0.1:9092:9092"
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller

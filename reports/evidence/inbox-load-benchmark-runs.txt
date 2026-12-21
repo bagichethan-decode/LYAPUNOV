@@ -1,162 +1,177 @@
-﻿### single-writer baseline / run 1
+# LYAPUNOV inbox benchmark raw runs
+# Generated: 2026-12-21T17:13:02.2810251Z
+# Java: openjdk version "21.0.10" 2026-01-20 | OpenJDK Runtime Environment JBR-21.0.10+1-1163.110-jcef (build 21.0.10+1-b1163.110)
+# PostgreSQL: 16.15
+# Logical processors: 16
+
+## single-writer baseline | run 1 | events=5000 concurrency=1 duplicate=0 failure=0
+
 LYAPUNOV_LOAD_BENCHMARK
-run_id=a5b9b120-4723-4034-b01d-95a13a743bef
-started_at=2026-12-21T16:26:01.461811500Z
+run_id=dd61aa1a-e094-442f-b03d-aff18c9eff9a
+started_at=2026-12-21T17:13:04.164774600Z
 requested_events=5000
 concurrency=1
 inserted=5000
 duplicates=0
 injected_failures=0
 sql_or_worker_errors=0
-elapsed_seconds=14.638
-throughput_ops_per_sec=341.58
-latency_p50_ms=2.765
-latency_p95_ms=4.250
-latency_p99_ms=5.485
+elapsed_seconds=15.878
+throughput_ops_per_sec=314.89
+latency_p50_ms=2.762
+latency_p95_ms=4.762
+latency_p99_ms=8.425
 note=Injected failures are deliberate skipped attempts; rerun with failure-rate 0 for baseline.
-cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = 'a5b9b120-4723-4034-b01d-95a13a743bef';
+cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = 'dd61aa1a-e094-442f-b03d-aff18c9eff9a';
 
-### single-writer baseline / run 2
+## single-writer baseline | run 2 | events=5000 concurrency=1 duplicate=0 failure=0
+
 LYAPUNOV_LOAD_BENCHMARK
-run_id=cc0e9575-2e79-4380-b7b0-2354852e1de5
-started_at=2026-12-21T16:26:17.167320Z
+run_id=5183b191-3e6e-4753-be05-373885bda3f8
+started_at=2026-12-21T17:13:22.211193300Z
 requested_events=5000
 concurrency=1
 inserted=5000
 duplicates=0
 injected_failures=0
 sql_or_worker_errors=0
-elapsed_seconds=15.900
-throughput_ops_per_sec=314.47
-latency_p50_ms=3.216
-latency_p95_ms=4.429
-latency_p99_ms=5.456
+elapsed_seconds=17.400
+throughput_ops_per_sec=287.36
+latency_p50_ms=2.926
+latency_p95_ms=5.983
+latency_p99_ms=14.066
 note=Injected failures are deliberate skipped attempts; rerun with failure-rate 0 for baseline.
-cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = 'cc0e9575-2e79-4380-b7b0-2354852e1de5';
+cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = '5183b191-3e6e-4753-be05-373885bda3f8';
 
-### single-writer baseline / run 3
+## single-writer baseline | run 3 | events=5000 concurrency=1 duplicate=0 failure=0
+
 LYAPUNOV_LOAD_BENCHMARK
-run_id=540ac544-98e8-4d19-a0a3-733914cfea20
-started_at=2026-12-21T16:26:34.156414Z
+run_id=eab93443-41fb-4807-b4d7-587ec4bb71aa
+started_at=2026-12-21T17:13:41.558443400Z
 requested_events=5000
 concurrency=1
 inserted=5000
 duplicates=0
 injected_failures=0
 sql_or_worker_errors=0
-elapsed_seconds=14.375
-throughput_ops_per_sec=347.82
-latency_p50_ms=2.728
-latency_p95_ms=4.289
-latency_p99_ms=5.621
+elapsed_seconds=21.308
+throughput_ops_per_sec=234.66
+latency_p50_ms=3.057
+latency_p95_ms=8.791
+latency_p99_ms=20.180
 note=Injected failures are deliberate skipped attempts; rerun with failure-rate 0 for baseline.
-cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = '540ac544-98e8-4d19-a0a3-733914cfea20';
+cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = 'eab93443-41fb-4807-b4d7-587ec4bb71aa';
 
-### 8-writer baseline / run 1
+## 8-writer baseline | run 1 | events=5000 concurrency=8 duplicate=0 failure=0
+
 LYAPUNOV_LOAD_BENCHMARK
-run_id=a0000bac-3f7e-4349-9922-803160785da7
-started_at=2026-12-21T16:26:49.768291200Z
+run_id=d810188e-be6d-4b95-b164-f3e58c58f983
+started_at=2026-12-21T17:14:05.055931700Z
 requested_events=5000
 concurrency=8
 inserted=5000
 duplicates=0
 injected_failures=0
 sql_or_worker_errors=0
-elapsed_seconds=2.198
-throughput_ops_per_sec=2275.21
-latency_p50_ms=3.211
-latency_p95_ms=4.408
-latency_p99_ms=5.176
+elapsed_seconds=2.927
+throughput_ops_per_sec=1708.30
+latency_p50_ms=3.828
+latency_p95_ms=8.225
+latency_p99_ms=11.984
 note=Injected failures are deliberate skipped attempts; rerun with failure-rate 0 for baseline.
-cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = 'a0000bac-3f7e-4349-9922-803160785da7';
+cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = 'd810188e-be6d-4b95-b164-f3e58c58f983';
 
-### 8-writer baseline / run 2
+## 8-writer baseline | run 2 | events=5000 concurrency=8 duplicate=0 failure=0
+
 LYAPUNOV_LOAD_BENCHMARK
-run_id=e8fe303e-8fac-4a6b-a6cc-b90ca2ce1fde
-started_at=2026-12-21T16:26:53.095796200Z
+run_id=aea093ca-8bee-4b46-96f3-1c33a8912ff9
+started_at=2026-12-21T17:14:09.993215700Z
 requested_events=5000
 concurrency=8
 inserted=5000
 duplicates=0
 injected_failures=0
 sql_or_worker_errors=0
-elapsed_seconds=2.067
-throughput_ops_per_sec=2419.25
-latency_p50_ms=3.072
-latency_p95_ms=4.165
-latency_p99_ms=4.952
+elapsed_seconds=2.922
+throughput_ops_per_sec=1711.21
+latency_p50_ms=3.943
+latency_p95_ms=7.157
+latency_p99_ms=11.233
 note=Injected failures are deliberate skipped attempts; rerun with failure-rate 0 for baseline.
-cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = 'e8fe303e-8fac-4a6b-a6cc-b90ca2ce1fde';
+cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = 'aea093ca-8bee-4b46-96f3-1c33a8912ff9';
 
-### 8-writer baseline / run 3
+## 8-writer baseline | run 3 | events=5000 concurrency=8 duplicate=0 failure=0
+
 LYAPUNOV_LOAD_BENCHMARK
-run_id=8864753e-dd44-4349-aaba-b807dd51314c
-started_at=2026-12-21T16:26:56.207059300Z
+run_id=c49223ac-9514-4250-981d-6726ed5287e6
+started_at=2026-12-21T17:14:14.779662700Z
 requested_events=5000
 concurrency=8
 inserted=5000
 duplicates=0
 injected_failures=0
 sql_or_worker_errors=0
-elapsed_seconds=2.194
-throughput_ops_per_sec=2278.71
-latency_p50_ms=3.188
-latency_p95_ms=4.629
-latency_p99_ms=5.985
+elapsed_seconds=3.064
+throughput_ops_per_sec=1631.77
+latency_p50_ms=4.148
+latency_p95_ms=7.776
+latency_p99_ms=11.717
 note=Injected failures are deliberate skipped attempts; rerun with failure-rate 0 for baseline.
-cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = '8864753e-dd44-4349-aaba-b807dd51314c';
+cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = 'c49223ac-9514-4250-981d-6726ed5287e6';
 
-### 8-writer with duplicates / run 1
+## 8-writer with duplicates | run 1 | events=5000 concurrency=8 duplicate=0.1 failure=0
+
 LYAPUNOV_LOAD_BENCHMARK
-run_id=a96769b2-5d1c-40a9-8757-5e9ef12aa75e
-started_at=2026-12-21T16:26:59.408594900Z
+run_id=ddec4ce3-f8cc-42ae-8f4a-8fea754d270e
+started_at=2026-12-21T17:14:19.852300700Z
 requested_events=5000
 concurrency=8
 inserted=4500
 duplicates=500
 injected_failures=0
 sql_or_worker_errors=0
-elapsed_seconds=2.103
-throughput_ops_per_sec=2377.07
-latency_p50_ms=3.156
-latency_p95_ms=4.668
-latency_p99_ms=6.517
+elapsed_seconds=2.837
+throughput_ops_per_sec=1762.64
+latency_p50_ms=3.656
+latency_p95_ms=7.345
+latency_p99_ms=12.848
 note=Injected failures are deliberate skipped attempts; rerun with failure-rate 0 for baseline.
-cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = 'a96769b2-5d1c-40a9-8757-5e9ef12aa75e';
+cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = 'ddec4ce3-f8cc-42ae-8f4a-8fea754d270e';
 
-### 8-writer with duplicates / run 2
+## 8-writer with duplicates | run 2 | events=5000 concurrency=8 duplicate=0.1 failure=0
+
 LYAPUNOV_LOAD_BENCHMARK
-run_id=a5f5cfe5-33ea-40bb-a4bc-f91024dde556
-started_at=2026-12-21T16:27:02.682483200Z
+run_id=a6204a11-6940-4323-99c6-5126eeef6fd7
+started_at=2026-12-21T17:14:24.646679700Z
 requested_events=5000
 concurrency=8
 inserted=4500
 duplicates=500
 injected_failures=0
 sql_or_worker_errors=0
-elapsed_seconds=2.089
-throughput_ops_per_sec=2393.44
-latency_p50_ms=3.205
-latency_p95_ms=4.488
-latency_p99_ms=5.179
+elapsed_seconds=3.151
+throughput_ops_per_sec=1586.84
+latency_p50_ms=3.889
+latency_p95_ms=9.397
+latency_p99_ms=16.246
 note=Injected failures are deliberate skipped attempts; rerun with failure-rate 0 for baseline.
-cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = 'a5f5cfe5-33ea-40bb-a4bc-f91024dde556';
+cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = 'a6204a11-6940-4323-99c6-5126eeef6fd7';
 
-### 8-writer with duplicates / run 3
+## 8-writer with duplicates | run 3 | events=5000 concurrency=8 duplicate=0.1 failure=0
+
 LYAPUNOV_LOAD_BENCHMARK
-run_id=35ff8fa6-ad3d-4cb5-86db-5ac39997abf4
-started_at=2026-12-21T16:27:05.876655200Z
+run_id=b918b053-a45a-4d32-80aa-406ff46afdc5
+started_at=2026-12-21T17:14:29.677883900Z
 requested_events=5000
 concurrency=8
 inserted=4500
 duplicates=500
 injected_failures=0
 sql_or_worker_errors=0
-elapsed_seconds=2.043
-throughput_ops_per_sec=2447.84
-latency_p50_ms=3.064
-latency_p95_ms=4.305
-latency_p99_ms=5.718
+elapsed_seconds=2.915
+throughput_ops_per_sec=1715.32
+latency_p50_ms=3.731
+latency_p95_ms=8.286
+latency_p99_ms=15.942
 note=Injected failures are deliberate skipped attempts; rerun with failure-rate 0 for baseline.
-cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = '35ff8fa6-ad3d-4cb5-86db-5ac39997abf4';
+cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = 'b918b053-a45a-4d32-80aa-406ff46afdc5';
 

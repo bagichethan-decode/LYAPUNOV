@@ -34,6 +34,8 @@ Linux/macOS/WSL:
 java -cp target/lyapunov-0.1.0-SNAPSHOT-all.jar com.lyapunov.benchmark.InboxLoadBenchmark --events 10000 --concurrency 8 --duplicate-rate 0.10 --failure-rate 0
 ```
 
+Use Java 21 for representative numbers so measurements match the CI JDK (`.github/workflows/ci.yml`). The committed report and raw runs were regenerated on Java 21.
+
 Run a baseline first with `--failure-rate 0`. Then vary one parameter at a time:
 
 ```powershell
