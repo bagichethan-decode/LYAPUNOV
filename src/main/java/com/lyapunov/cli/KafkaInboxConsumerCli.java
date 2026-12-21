@@ -169,9 +169,7 @@ public final class KafkaInboxConsumerCli {
                         } catch (InterruptedException interrupted) {
                             Thread.currentThread().interrupt();
                             break;
-                        } catch (WakeupException wakeup) {
-                            break;
-                        } catch (Exception cycleFailure) {
+} catch (Exception cycleFailure) {
                             if (cycleFailure instanceof InterruptedException) {
                                 Thread.currentThread().interrupt();
                                 break;

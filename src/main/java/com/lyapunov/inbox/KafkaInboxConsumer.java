@@ -409,13 +409,6 @@ public final class KafkaInboxConsumer implements AutoCloseable {
         }
     }
 
-    /**
-     * Request interruption of a blocking Kafka consumer operation.
-     * Safe to invoke from a shutdown-hook thread.
-     */
-    public void wakeup() {
-        consumer.wakeup();
-    }
 
     @Override
     public void close() {
