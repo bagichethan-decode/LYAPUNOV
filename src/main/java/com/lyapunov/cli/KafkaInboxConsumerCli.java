@@ -79,6 +79,15 @@ public final class KafkaInboxConsumerCli {
         long maxPollIntervalMillis = Env.positiveLong(
             "LYAPUNOV_CONSUMER_MAX_POLL_INTERVAL_MS", 300000
         );
+        if (maxPollIntervalMillis > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException(
+                "LYAPUNOV_CONSUMER_MAX_POLL_INTERVAL_MS must not exceed "
+                    + Integer.MAX_VALUE
+            );
+        }
+        long chaosSyncMillis = Env.positiveLong(
+            "LYAPUNOV_CHAOS_SYNC_MILLIS", 1000
+        );
 
         HikariConfig databaseConfig = new HikariConfig();
         databaseConfig.setJdbcUrl(jdbcUrl);
@@ -104,7 +113,7 @@ public final class KafkaInboxConsumerCli {
              ChaosControlService chaosControl = new ChaosControlService(
                  dataSource,
                  ChaosController.global(),
-                 Duration.ofSeconds(1)
+                 Duration.ofMillis(chaosSyncMillis)
              )) {
 
             chaosControl.start();
@@ -132,7 +141,8 @@ public final class KafkaInboxConsumerCli {
                 ConsumerConfig.MAX_POLL_RECORDS_CONFIG, maxPollRecords
             );
             consumerProperties.put(
-                ConsumerConfig.MAX_POLL_INTERVAL_MS_CONFIG, maxPollIntervalMillis
+                ConsumerConfig.MAX_POLL_INTERVAL_MS_CONFIG,
+                (int) maxPollIntervalMillis
             );
 
             AtomicBoolean running = new AtomicBoolean(true);

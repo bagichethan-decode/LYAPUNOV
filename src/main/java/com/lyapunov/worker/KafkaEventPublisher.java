@@ -1,6 +1,7 @@
 package com.lyapunov.worker;
 
 import com.lyapunov.chaos.ChaosController;
+import com.lyapunov.chaos.ChaosCrashError;
 import com.lyapunov.chaos.ChaosException;
 import com.lyapunov.chaos.ChaosFault;
 import com.lyapunov.model.OutboxEvent;
@@ -79,6 +80,17 @@ public final class KafkaEventPublisher implements EventPublisher {
         addHeader(record, "lyapunov-aggregate-id", event.aggregateId());
         addHeader(record, "lyapunov-sequence", Long.toString(event.sequenceNumber()));
         producer.send(record).get(30, TimeUnit.SECONDS);
+
+        // This fault is armed after Kafka has acknowledged the record and
+        // before OutboxRelayWorker can call store.published(...). It is fatal
+        // so the event is not marked PUBLISHED and is not failed into a retry
+        // state by the ordinary exception path.
+        if (chaos.inject(ChaosFault.POST_PUBLISH_CRASH)) {
+            throw new ChaosCrashError(
+                ChaosFault.POST_PUBLISH_CRASH,
+                "crashed after Kafka accepted event " + event.id()
+            );
+        }
     }
 
     private static void addHeader(ProducerRecord<String, String> record, String name, String value) {

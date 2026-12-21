@@ -2,6 +2,7 @@ package com.lyapunov.cli;
 
 import com.lyapunov.chaos.ChaosControlService;
 import com.lyapunov.chaos.ChaosController;
+import com.lyapunov.chaos.ChaosCrashError;
 import com.lyapunov.chaos.ChaosFault;
 import com.lyapunov.config.Env;
 import com.lyapunov.repository.OutboxRepository;
@@ -57,6 +58,9 @@ public final class OutboxRelayWorkerCli {
         long heartbeatSeconds = Env.positiveLong(
             "LYAPUNOV_WORKER_HEARTBEAT_SECONDS", 10
         );
+        long chaosSyncMillis = Env.positiveLong(
+            "LYAPUNOV_CHAOS_SYNC_MILLIS", 1000
+        );
 
         String bootstrapServers = Env.get(
             "KAFKA_BOOTSTRAP_SERVERS", "localhost:9092"
@@ -84,12 +88,13 @@ public final class OutboxRelayWorkerCli {
         System.out.println("Max retries: " + maxRetries);
         System.out.println("========================================");
 
+        int exitCode = 0;
         try (HikariDataSource dataSource =
                  new HikariDataSource(databaseConfig);
              ChaosControlService chaosControl = new ChaosControlService(
                  dataSource,
                  ChaosController.global(),
-                 Duration.ofSeconds(1)
+                 Duration.ofMillis(chaosSyncMillis)
              )) {
 
             chaosControl.start();
@@ -175,6 +180,15 @@ public final class OutboxRelayWorkerCli {
             try {
                 System.out.println("Relay worker started. Press Ctrl+C to stop.");
                 worker.run();
+            } catch (ChaosCrashError crash) {
+                // The worker's own finally block has already marked the
+                // heartbeat STOPPED. Exit with the same code as a deliberate
+                // WORKER_CRASH so an external harness can observe the kill.
+                exitCode = 70;
+                System.out.println(
+                    "Chaos " + crash.fault().label()
+                        + " injected; exiting with 70"
+                );
             } finally {
                 try {
                     Runtime.getRuntime().removeShutdownHook(shutdownHook);
@@ -185,6 +199,9 @@ public final class OutboxRelayWorkerCli {
                 worker.close();
                 System.out.println("Relay worker stopped.");
             }
+        }
+        if (exitCode != 0) {
+            System.exit(exitCode);
         }
     }
 }

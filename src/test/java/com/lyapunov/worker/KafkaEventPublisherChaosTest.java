@@ -1,6 +1,7 @@
 package com.lyapunov.worker;
 
 import com.lyapunov.chaos.ChaosController;
+import com.lyapunov.chaos.ChaosCrashError;
 import com.lyapunov.chaos.ChaosException;
 import com.lyapunov.chaos.ChaosFault;
 import com.lyapunov.model.OutboxEvent;
@@ -55,6 +56,35 @@ class KafkaEventPublisherChaosTest {
         assertEquals(
             1,
             chaos.snapshot().injectionsByFault().get(ChaosFault.BROKER_OUTAGE)
+        );
+    }
+
+    @Test
+    void postPublishCrashHappensAfterKafkaAcknowledgement() throws Exception {
+        ChaosController chaos = new ChaosController(
+            Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), Clock.systemUTC().getZone())
+        );
+        MockProducer<String, String> producer = new MockProducer<>(
+            true,
+            new StringSerializer(),
+            new StringSerializer()
+        );
+        KafkaEventPublisher publisher =
+            new KafkaEventPublisher(producer, "test-topic", chaos);
+
+        chaos.arm(ChaosFault.POST_PUBLISH_CRASH, Duration.ofSeconds(30));
+        ChaosCrashError crash = assertThrows(
+            ChaosCrashError.class,
+            () -> publisher.publish(event())
+        );
+
+        assertEquals(ChaosFault.POST_PUBLISH_CRASH, crash.fault());
+        assertEquals(1, producer.history().size());
+        assertEquals(
+            1,
+            chaos.snapshot().injectionsByFault().get(
+                ChaosFault.POST_PUBLISH_CRASH
+            )
         );
     }
 

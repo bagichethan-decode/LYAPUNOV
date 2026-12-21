@@ -1,5 +1,7 @@
 package com.lyapunov.worker;
 
+import com.lyapunov.chaos.ChaosCrashError;
+import com.lyapunov.chaos.ChaosFault;
 import com.lyapunov.model.OutboxEvent;
 import com.lyapunov.failure.FailureFingerprint;
 import com.lyapunov.model.OutboxEvent.EventStatus;
@@ -56,6 +58,32 @@ class OutboxRelayWorkerTest {
         assertEquals(1, store.fingerprints.size());
         assertEquals("Exception", store.fingerprints.get(0).exceptionType());
         assertEquals("broker unavailable", store.fingerprints.get(0).normalizedMessage());
+    }
+
+    @Test
+    void fatalCrashSkipsPublicationAndRetryPersistence() throws Exception {
+        FakeStore store = new FakeStore();
+        store.events = List.of(event());
+        EventPublisher publisher = new EventPublisher() {
+            public void publish(OutboxEvent value) {
+                throw new ChaosCrashError(
+                    ChaosFault.POST_PUBLISH_CRASH,
+                    "crashed after Kafka accepted event"
+                );
+            }
+            public void close() {}
+        };
+        OutboxRelayWorker worker = worker(store, publisher);
+
+        assertThrows(
+            ChaosCrashError.class,
+            worker::runOneCycle
+        );
+        assertTrue(store.published.isEmpty());
+        assertTrue(store.failed.isEmpty());
+        assertEquals(0, store.failurePersistenceAttempts);
+        assertEquals(0, worker.publishedCount());
+        assertEquals(0, worker.failedCount());
     }
 
     @Test

@@ -22,6 +22,11 @@ public enum ChaosFault {
     CONSUMER_STALL,
     /** Publishing succeeds but is slowed, simulating broker latency. */
     SLOW_PUBLISH,
+    /**
+     * Kafka acknowledges an event, then the relay exits before PostgreSQL can
+     * mark it {@code PUBLISHED}, simulating a crash in the publish window.
+     */
+    POST_PUBLISH_CRASH,
     /** The same Kafka record is delivered twice to the consumer. */
     DUPLICATE_DELIVERY;
 
