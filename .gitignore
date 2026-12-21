@@ -5,6 +5,7 @@ target/
 .vscode/
 *.log
 *.log.*
+!reports/evidence/*.log
 *.bak
 *.bak-*
 *.bak.*

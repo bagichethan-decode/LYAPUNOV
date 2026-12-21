@@ -122,6 +122,8 @@ docker compose ps
 
 The first build compiles the application inside Docker and may take a few minutes.
 
+> **Local demo only:** PostgreSQL and Kafka host ports are bound to `127.0.0.1`, use a default development password and plaintext Kafka listeners. Beyond local development, supply secrets and configure TLS/SASL in an environment-specific deployment; do not expose this stack directly.
+
 ### Check health
 
 ```bash
@@ -190,7 +192,9 @@ java -cp target/lyapunov-0.1.0-SNAPSHOT-all.jar \
   --report-dir reports/evidence
 ```
 
-A `PASS` verdict means the worker was observed before the fault, retried a real broker outage, recovered, exited with code `70` on an injected crash, stayed queued while down, drained after restart, and produced an exactly-once ordered Kafka stream. Reports are written to `reports/evidence`. Details are in [docs/RELIABILITY_EVIDENCE.md](docs/RELIABILITY_EVIDENCE.md).
+A `PASS` verdict means the worker was observed before the fault, retried a real broker outage, recovered, exited with code `70` on an injected crash, stayed queued while down, drained after restart, and produced one observed copy of each injected event in that run. Delivery is still **at-least-once** with transactional inbox deduplication; one observed copy in a run is not a general exactly-once Kafka guarantee. Reports are written to `reports/evidence`. Details are in [docs/RELIABILITY_EVIDENCE.md](docs/RELIABILITY_EVIDENCE.md).
+
+Run `com.lyapunov.evidence.PublishWindowEvidenceCli` for the publish-window crash experiment: it kills a real relay after Kafka acknowledgement but before PostgreSQL marks the event `PUBLISHED`, then proves that duplicate Kafka delivery produces only one business effect through the transactional inbox.
 
 ### Build and test
 

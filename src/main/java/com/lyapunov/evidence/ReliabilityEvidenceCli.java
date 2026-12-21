@@ -349,7 +349,7 @@ public final class ReliabilityEvidenceCli {
                     "orderingViolations", reliability.orderingViolations(),
                     "unexpected", reliability.unexpectedEventIds()
                 ),
-                "Every injected event was observed exactly once in order"
+                "One copy of every injected event was observed in this run, in order; at-least-once delivery with inbox deduplication, not a general exactly-once Kafka guarantee"
             );
 
             ReliabilityMetricsSnapshot metricsSnapshot =

@@ -7,8 +7,9 @@ LYAPUNOV has three distinct verification modes. They answer different questions 
 | **Live verifier** | `com.lyapunov.verifier.ReliabilityVerifier` | PostgreSQL outbox rows match Kafka headers at check time |
 | **Deterministic simulation** | `com.lyapunov.verifier.ExperimentRunner` | The verifier/report logic detects DROP, DUPLICATE and REORDER faults in memory |
 | **Real-process evidence** | `com.lyapunov.evidence.ReliabilityEvidenceCli` | An actual worker OS process fails, retries, recovers, is killed, and is restarted successfully |
+| **Publish-window evidence** | `com.lyapunov.evidence.PublishWindowEvidenceCli` | A real relay dies after Kafka acknowledgement but before PostgreSQL publication, then duplicate delivery is shown to produce one business effect |
 
-Only the third mode is real-process failure evidence. It launches `OutboxRelayWorkerCli` with `ProcessBuilder`, injects faults through PostgreSQL `chaos_commands`, observes durable state in PostgreSQL, verifies Kafka with a fresh consumer group, and writes JSON/Markdown evidence.
+The last two modes are real-process evidence. They launch `OutboxRelayWorkerCli` and, for the publish-window scenario, `KafkaInboxConsumerCli` with `ProcessBuilder`, inject faults through PostgreSQL `chaos_commands`, observe durable state in PostgreSQL, verify Kafka with fresh consumer groups, and write JSON/Markdown evidence.
 
 ---
 
@@ -70,6 +71,18 @@ Useful options:
 
 Exit codes: `0` means every step passed, `1` means a verification step failed, `2` means a bad invocation.
 
+### Run the publish-window crash experiment
+
+```bash
+java -cp target/lyapunov-0.1.0-SNAPSHOT-all.jar \
+  com.lyapunov.evidence.PublishWindowEvidenceCli \
+  --report-dir reports/evidence
+```
+
+This harness uses its own topic, worker id and consumer name. It arms `POST_PUBLISH_CRASH`, waits for the relay process to exit with code `70`, confirms the outbox row is still `CLAIMED` and not `PUBLISHED`, confirms Kafka accepted the record, lets the lease expire, restarts the relay, observes the duplicate Kafka copy, then runs the real inbox consumer and verifies exactly one row in `consumer_processed_events`.
+
+Useful options include `--lease-seconds N`, `--fault-duration-ms N`, `--timeout-seconds N`, `--consumer-name NAME`, `--topic TOPIC`, `--report-dir PATH` and `--report-name NAME`.
+
 ---
 
 ## What the harness observes
@@ -83,7 +96,7 @@ Exit codes: `0` means every step passed, `1` means a verification step failed, `
 7. **process_crash** — the OS process exits with code `70` and the heartbeat is marked `STOPPED`.
 8. **events_queued_while_process_down** — new events remain `PENDING` in PostgreSQL while no worker is alive.
 9. **process_recovery** — a freshly launched worker drains those events and publishes them to Kafka.
-10. **end_to_end_reliability** — a fresh Kafka consumer group observes every expected event exactly once and in order.
+10. **end_to_end_reliability** — a fresh Kafka consumer group observes one copy of every expected event in order during this run. This is evidence for the run, not a general exactly-once Kafka guarantee; the delivery model remains at-least-once with transactional inbox deduplication.
 
 The harness clears all chaos commands in a `finally` block so a failed run cannot leave a fault armed.
 
@@ -96,6 +109,8 @@ Committed example output lives in `reports/evidence/`:
 - `real-process-failure-recovery.json` — machine-readable verdict, summary, metrics and steps.
 - `real-process-failure-recovery.md` — reviewer-friendly evidence card.
 - `real-process-failure-recovery-worker.log` — stdout/stderr of the real worker process, truncated at the start of each run.
+- `publish-window-dedup.json` / `publish-window-dedup.md` — publish-window crash and duplicate-delivery evidence.
+- `publish-window-dedup-crash-worker.log`, `publish-window-dedup-replay-worker.log`, `publish-window-dedup-consumer.log` — stdout/stderr of the three real processes used by that scenario.
 - `inbox-load-benchmark.md` — database persistence benchmark results and caveats.
 - `reliability-metrics.prom` — text exposition sample from the reliability metrics exporter.
 
@@ -128,6 +143,7 @@ Available faults:
 | `BROKER_OUTAGE` | Publishing throws `ChaosException` | `KafkaEventPublisher` |
 | `DATABASE_OUTAGE` | Outbox writes throw `ChaosException` | `JdbcOutboxStore` |
 | `SLOW_PUBLISH` | Publishing sleeps before success | `KafkaEventPublisher` |
+| `POST_PUBLISH_CRASH` | Kafka acknowledges, then the relay exits `70` before the outbox is marked `PUBLISHED` | `KafkaEventPublisher`, `OutboxRelayWorkerCli` |
 | `WORKER_CRASH` | Worker process exits `70` after marking heartbeat stopped | `OutboxRelayWorkerCli` |
 | `CONSUMER_STALL` | Consumer stops polling | `KafkaInboxConsumerCli` |
 | `DUPLICATE_DELIVERY` | Consumer reprocesses the same record | `KafkaInboxConsumer` |
