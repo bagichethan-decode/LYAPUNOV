@@ -13,7 +13,11 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.AdminClientConfig;
+import org.apache.kafka.clients.admin.ListOffsetsResult.ListOffsetsResultInfo;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.clients.admin.OffsetSpec;
+import org.apache.kafka.clients.consumer.OffsetAndMetadata;
+import org.apache.kafka.common.TopicPartition;
 
 import javax.sql.DataSource;
 import java.io.IOException;
@@ -287,10 +291,34 @@ public final class PublishWindowEvidenceCli {
             require(duplicateDelivered, "Expected two Kafka copies of the event");
 
             consumer = startConsumer(config, consumerLog);
-            boolean applied = awaitConsumerApplied(
-                dataSource, config.consumerName(), event.id(),
+            OffsetCommit commit = awaitConsumerCommittedPastCopies(
+                admin, config, deliveries.size(),
                 config.timeout(), consumer.process()
             );
+            Map<String, Object> commitDetails = new LinkedHashMap<>();
+            commitDetails.put("consumerGroupId", config.groupId());
+            commitDetails.put("topic", config.topic());
+            commitDetails.put("partition", 0);
+            commitDetails.put("kafkaCopies", deliveries.size());
+            commitDetails.put(
+                "expectedCommittedOffset", commit.expectedOffset()
+            );
+            commitDetails.put("committedOffset", commit.actualOffset());
+            if (commit.error() != null) {
+                commitDetails.put("error", commit.error());
+            }
+            record(
+                steps, passed, "consumer_committed_both_copies",
+                commit.success(), commitDetails,
+                "The consumer group committed past both Kafka copies"
+            );
+            require(
+                commit.success(),
+                commit.error() == null
+                    ? "Consumer group did not commit past both Kafka copies"
+                    : commit.error()
+            );
+
             int businessEffects = countBusinessEffects(
                 dataSource, config.consumerName(), event.id()
             );
@@ -299,18 +327,24 @@ public final class PublishWindowEvidenceCli {
             );
             record(
                 steps, passed, "single_business_effect",
-                applied && businessEffects == 1 && processedInboxRows == 1,
+                businessEffects == 1 && processedInboxRows == 1,
                 Map.of(
-                    "consumerApplied", applied,
+                    "consumerCommittedBothCopies", true,
+                    "committedOffset", commit.actualOffset(),
+                    "expectedCommittedOffset", commit.expectedOffset(),
                     "kafkaCopies", deliveries.size(),
                     "businessEffects", businessEffects,
                     "processedInboxRows", processedInboxRows
                 ),
-                "Duplicate delivery was absorbed by the transactional inbox"
+                "After committing both Kafka copies, the transactional inbox "
+                    + "had applied the event only once"
             );
 
             metrics.put("eventId", eventId);
             metrics.put("kafkaCopies", deliveries.size());
+            metrics.put("expectedCommittedOffset", commit.expectedOffset());
+            metrics.put("committedOffset", commit.actualOffset());
+            metrics.put("committedPastBothCopies", true);
             metrics.put("businessEffects", businessEffects);
             metrics.put("processedInboxRows", processedInboxRows);
             metrics.put("outboxStatusAtCrash", stateAtCrash.status());
@@ -615,25 +649,91 @@ public final class PublishWindowEvidenceCli {
         return false;
     }
 
-    private static boolean awaitConsumerApplied(
-        DataSource dataSource,
-        String consumerName,
-        UUID eventId,
+    private static OffsetCommit awaitConsumerCommittedPastCopies(
+        AdminClient admin,
+        Config config,
+        int expectedCopies,
         Duration timeout,
         Process consumerProcess
-    ) throws SQLException, InterruptedException {
-        long deadline = System.nanoTime() + timeout.toNanos();
-        while (System.nanoTime() < deadline) {
-            if (!consumerProcess.isAlive()) {
-                return false;
+    ) throws InterruptedException {
+        TopicPartition partition = new TopicPartition(config.topic(), 0);
+        long expectedOffset = -1;
+        long actualOffset = -1;
+        String error = null;
+
+        try {
+            Map<TopicPartition, ListOffsetsResultInfo> endOffsets = admin
+                .listOffsets(Map.of(partition, OffsetSpec.latest()))
+                .all()
+                .get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+            ListOffsetsResultInfo endOffset = endOffsets.get(partition);
+            if (endOffset == null) {
+                error = "No end offset for " + partition;
+            } else {
+                expectedOffset = endOffset.offset();
+                if (expectedOffset < expectedCopies) {
+                    error = "Log end offset " + expectedOffset
+                        + " is before the expected " + expectedCopies
+                        + " Kafka copies";
+                }
             }
-            if (countBusinessEffects(dataSource, consumerName, eventId) >= 1
-                && countProcessedInboxRows(dataSource, consumerName, eventId) >= 1) {
-                return true;
-            }
-            Thread.sleep(100);
+        } catch (Exception failure) {
+            error = "Could not read log end offset: " + concise(failure);
         }
-        return false;
+
+        if (error == null) {
+            long deadline = System.nanoTime() + timeout.toNanos();
+            while (System.nanoTime() < deadline) {
+                if (!consumerProcess.isAlive()) {
+                    error = "Consumer process exited before committing";
+                    break;
+                }
+                try {
+                    long remainingMillis = Math.max(
+                        1, (deadline - System.nanoTime()) / (long) 1_000_000
+                    );
+                    Map<TopicPartition, OffsetAndMetadata> committed = admin
+                        .listConsumerGroupOffsets(config.groupId())
+                        .partitionsToOffsetAndMetadata()
+                        .get(remainingMillis, TimeUnit.MILLISECONDS);
+                    error = null;
+                    OffsetAndMetadata metadata = committed.get(partition);
+                    if (metadata != null) {
+                        actualOffset = metadata.offset();
+                    }
+                    if (committedAtOrBeyond(
+                        committed, partition, expectedOffset
+                    )) {
+                        return new OffsetCommit(
+                            expectedOffset, actualOffset, true, null
+                        );
+                    }
+                } catch (InterruptedException failure) {
+                    throw failure;
+                } catch (Exception failure) {
+                    error = "Could not read committed offset: "
+                        + concise(failure);
+                }
+                Thread.sleep(100);
+            }
+            if (error == null) {
+                error = "Consumer group committed offset " + actualOffset
+                    + ", expected at least " + expectedOffset;
+            }
+        }
+
+        return new OffsetCommit(
+            expectedOffset, actualOffset, false, error
+        );
+    }
+
+    static boolean committedAtOrBeyond(
+        Map<TopicPartition, OffsetAndMetadata> committed,
+        TopicPartition partition,
+        long expectedOffset
+    ) {
+        OffsetAndMetadata metadata = committed.get(partition);
+        return metadata != null && metadata.offset() >= expectedOffset;
     }
 
     private static int countBusinessEffects(
@@ -718,6 +818,13 @@ public final class PublishWindowEvidenceCli {
         }
     }
 
+    private static String concise(Throwable failure) {
+        String message = failure.getMessage();
+        return message == null || message.isBlank()
+            ? failure.getClass().getSimpleName()
+            : message;
+    }
+
     private static void markWorkerStoppedQuietly(
         HikariDataSource dataSource,
         String workerId
@@ -788,6 +895,14 @@ public final class PublishWindowEvidenceCli {
     }
 
     private record OutboxState(String status, int retryCount) {
+    }
+
+    private record OffsetCommit(
+        long expectedOffset,
+        long actualOffset,
+        boolean success,
+        String error
+    ) {
     }
 
     private static final class Config {

@@ -54,7 +54,7 @@ jobs:
           if-no-files-found: error
 
   real-process-evidence:
-    name: Real-process failure and recovery evidence
+    name: Real-process publish-window and recovery evidence
     runs-on: ubuntu-latest
     needs: build-and-test
     timeout-minutes: 20
@@ -84,15 +84,32 @@ jobs:
       - name: Start PostgreSQL and Kafka
         run: docker compose up -d --wait --timeout 180 postgres kafka
 
-      - name: Run real-process evidence harness
+      - name: Run publish-window evidence harness
+        shell: bash
+        run: |
+          JAR=$(ls target/*-all.jar)
+          java -cp "$JAR" com.lyapunov.evidence.PublishWindowEvidenceCli \
+            --report-dir reports/evidence
+
+      - name: Run real-process recovery evidence harness
         shell: bash
         run: |
           JAR=$(ls target/*-all.jar)
           java -cp "$JAR" com.lyapunov.evidence.ReliabilityEvidenceCli \
             --report-dir reports/evidence
 
-      - name: Assert evidence verdict
-        run: jq -e '.verdict == "PASS"' reports/evidence/real-process-failure-recovery.json
+      - name: Assert evidence verdicts
+        shell: bash
+        run: |
+          jq -e '.verdict == "PASS"' reports/evidence/publish-window-dedup.json
+          jq -e '.verdict == "PASS"' reports/evidence/real-process-failure-recovery.json
+          jq -e '
+            .metrics.kafkaCopies == 2
+            and .metrics.committedPastBothCopies == true
+            and (.metrics.committedOffset >= .metrics.expectedCommittedOffset)
+            and .metrics.businessEffects == 1
+            and .metrics.processedInboxRows == 1
+          ' reports/evidence/publish-window-dedup.json
 
       - name: Upload evidence
         if: always()

@@ -79,9 +79,13 @@ java -cp target/lyapunov-0.1.0-SNAPSHOT-all.jar \
   --report-dir reports/evidence
 ```
 
-This harness uses its own topic, worker id and consumer name. It arms `POST_PUBLISH_CRASH`, waits for the relay process to exit with code `70`, confirms the outbox row is still `CLAIMED` and not `PUBLISHED`, confirms Kafka accepted the record, lets the lease expire, restarts the relay, observes the duplicate Kafka copy, then runs the real inbox consumer and verifies exactly one row in `consumer_processed_events`.
+This harness uses its own topic, worker id and consumer name. It arms `POST_PUBLISH_CRASH`, waits for the relay process to exit with code `70`, confirms the outbox row is still `CLAIMED` and not `PUBLISHED`, confirms Kafka accepted the record, lets the lease expire, restarts the relay and observes the duplicate Kafka copy. It then starts the real inbox consumer and waits for the consumer group's committed offset to reach the topic's log end offset, proving both copies were consumed and committed, before asserting exactly one row in `consumer_processed_events` and exactly one processed `consumer_inbox` row. A `PASS` therefore proves the duplicate was handled, not merely that the first copy was applied.
+
+The new `consumer_committed_both_copies` step records the expected log end offset and the actual committed offset for the consumer group. `committedPastBothCopies`, `expectedCommittedOffset` and `committedOffset` are also included in the report metrics.
 
 Useful options include `--lease-seconds N`, `--fault-duration-ms N`, `--timeout-seconds N`, `--consumer-name NAME`, `--topic TOPIC`, `--report-dir PATH` and `--report-name NAME`.
+
+CI runs this harness and the general recovery harness on Java 21, asserts both JSON verdicts are `PASS`, asserts the publish-window metrics for two Kafka copies, a committed offset past both copies and a single business effect/inbox row, and uploads both evidence sets as artifacts.
 
 ---
 
