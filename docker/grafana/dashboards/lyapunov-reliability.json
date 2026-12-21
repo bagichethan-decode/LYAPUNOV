@@ -1,0 +1,56 @@
+{
+  "uid": "lyapunov-reliability",
+  "title": "LYAPUNOV Reliability: Retry, DLQ, Latency and Recovery",
+  "tags": ["lyapunov", "reliability"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Outbox queue state",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        { "refId": "A", "expr": "lyapunov_outbox_pending", "legendFormat": "pending" },
+        { "refId": "B", "expr": "lyapunov_outbox_claimed", "legendFormat": "claimed" },
+        { "refId": "C", "expr": "lyapunov_outbox_published", "legendFormat": "published" },
+        { "refId": "D", "expr": "lyapunov_outbox_dead_letters", "legendFormat": "dead" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Retries and recovery candidates",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        { "refId": "A", "expr": "lyapunov_outbox_retries_due", "legendFormat": "retries due" },
+        { "refId": "B", "expr": "lyapunov_outbox_expired_claims", "legendFormat": "expired claims" },
+        { "refId": "C", "expr": "lyapunov_reliability_recovery_candidates", "legendFormat": "recovery candidates" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Dead letters and consumer backlog",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        { "refId": "A", "expr": "lyapunov_outbox_dead_letters", "legendFormat": "relay DLQ" },
+        { "refId": "B", "expr": "lyapunov_consumer_dead_letters_total", "legendFormat": "consumer DLQ" },
+        { "refId": "C", "expr": "lyapunov_consumer_backlog", "legendFormat": "consumer backlog" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Latency (seconds)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        { "refId": "A", "expr": "lyapunov_outbox_oldest_pending_age_seconds", "legendFormat": "oldest pending" },
+        { "refId": "B", "expr": "lyapunov_outbox_oldest_claimed_age_seconds", "legendFormat": "oldest claimed" },
+        { "refId": "C", "expr": "lyapunov_worker_last_successful_publish_age_seconds", "legendFormat": "last success" }
+      ]
+    }
+  ]
+}

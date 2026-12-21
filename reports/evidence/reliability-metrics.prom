@@ -1,0 +1,54 @@
+# HELP lyapunov_outbox_pending Outbox events waiting for a claim.
+# TYPE lyapunov_outbox_pending gauge
+lyapunov_outbox_pending 0
+# HELP lyapunov_outbox_claimed Outbox events currently under a worker lease.
+# TYPE lyapunov_outbox_claimed gauge
+lyapunov_outbox_claimed 0
+# HELP lyapunov_outbox_published Outbox events successfully published to Kafka.
+# TYPE lyapunov_outbox_published gauge
+lyapunov_outbox_published 51
+# HELP lyapunov_outbox_dead_letters Outbox events escalated to DEAD after exhausting retries.
+# TYPE lyapunov_outbox_dead_letters gauge
+lyapunov_outbox_dead_letters 0
+# HELP lyapunov_outbox_skipped Outbox events explicitly skipped by an operator.
+# TYPE lyapunov_outbox_skipped gauge
+lyapunov_outbox_skipped 0
+# HELP lyapunov_outbox_retries_total Cumulative publication retries recorded on outbox events.
+# TYPE lyapunov_outbox_retries_total counter
+lyapunov_outbox_retries_total 29
+# HELP lyapunov_outbox_retries_due Retryable outbox events whose backoff has elapsed.
+# TYPE lyapunov_outbox_retries_due gauge
+lyapunov_outbox_retries_due 0
+# HELP lyapunov_outbox_expired_claims Claims whose lease expired and can be recovered.
+# TYPE lyapunov_outbox_expired_claims gauge
+lyapunov_outbox_expired_claims 0
+# HELP lyapunov_outbox_max_retry_count Highest retry count observed on any outbox event.
+# TYPE lyapunov_outbox_max_retry_count gauge
+lyapunov_outbox_max_retry_count 5
+# HELP lyapunov_consumer_dead_letters_total Consumer-side dead letters recorded in PostgreSQL.
+# TYPE lyapunov_consumer_dead_letters_total counter
+lyapunov_consumer_dead_letters_total 0
+# HELP lyapunov_consumer_backlog Consumer inbox rows received but not yet processed.
+# TYPE lyapunov_consumer_backlog gauge
+lyapunov_consumer_backlog 0
+# HELP lyapunov_reliability_dead_letters_total All dead letters across relay and consumer.
+# TYPE lyapunov_reliability_dead_letters_total gauge
+lyapunov_reliability_dead_letters_total 0
+# HELP lyapunov_reliability_recovery_candidates Expired claims plus due retries awaiting recovery.
+# TYPE lyapunov_reliability_recovery_candidates gauge
+lyapunov_reliability_recovery_candidates 0
+# HELP lyapunov_outbox_oldest_pending_age_seconds Age of the oldest pending outbox event.
+# TYPE lyapunov_outbox_oldest_pending_age_seconds gauge
+lyapunov_outbox_oldest_pending_age_seconds 0.000
+# HELP lyapunov_outbox_oldest_claimed_age_seconds Age of the oldest claimed outbox event.
+# TYPE lyapunov_outbox_oldest_claimed_age_seconds gauge
+lyapunov_outbox_oldest_claimed_age_seconds 0.000
+# HELP lyapunov_outbox_oldest_dead_age_seconds Age of the oldest dead outbox event.
+# TYPE lyapunov_outbox_oldest_dead_age_seconds gauge
+lyapunov_outbox_oldest_dead_age_seconds 0.000
+# HELP lyapunov_worker_last_successful_publish_age_seconds Age of the most recent successful worker publish.
+# TYPE lyapunov_worker_last_successful_publish_age_seconds gauge
+lyapunov_worker_last_successful_publish_age_seconds 118.465
+# HELP lyapunov_reliability_snapshot_timestamp_seconds Database clock when this snapshot was collected.
+# TYPE lyapunov_reliability_snapshot_timestamp_seconds gauge
+lyapunov_reliability_snapshot_timestamp_seconds 1797870437.000

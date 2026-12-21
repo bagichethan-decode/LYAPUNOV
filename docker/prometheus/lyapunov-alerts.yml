@@ -24,3 +24,53 @@ groups:
           severity: warning
         annotations:
           summary: "LYAPUNOV worker publish failures detected"
+
+      - alert: LyapunovNoRecentSuccessfulPublish
+        expr: lyapunov_worker_last_successful_publish_age_seconds > 300
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "No successful LYAPUNOV publish in the last five minutes"
+
+  - name: lyapunov-reliability
+    rules:
+      - alert: LyapunovDeadLettersPresent
+        expr: lyapunov_reliability_dead_letters_total > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "LYAPUNOV has dead letters requiring operator action"
+
+      - alert: LyapunovRetriesDue
+        expr: lyapunov_outbox_retries_due > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "LYAPUNOV retry backlog is not draining"
+
+      - alert: LyapunovExpiredClaims
+        expr: lyapunov_outbox_expired_claims > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "LYAPUNOV outbox claims have expired and need recovery"
+
+      - alert: LyapunovPublishLatencyHigh
+        expr: lyapunov_outbox_oldest_pending_age_seconds > 300
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Oldest pending LYAPUNOV event has waited over five minutes"
+
+      - alert: LyapunovConsumerBacklogHigh
+        expr: lyapunov_consumer_backlog > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "LYAPUNOV consumer inbox backlog is growing"

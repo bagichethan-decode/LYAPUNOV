@@ -72,8 +72,9 @@ services:
     command:
       - |
         while true; do
-          java -cp '/app/app.jar:/app/dependency/*' com.lyapunov.cli.WorkerMetricsCli 30 /textfile/lyapunov-workers.prom || echo "Metrics update failed";
-          chmod 644 /textfile/lyapunov-workers.prom 2>/dev/null || true;
+          java -cp '/app/app.jar:/app/dependency/*' com.lyapunov.cli.WorkerMetricsCli 30 /textfile/lyapunov-workers.prom || echo "Worker metrics update failed";
+          java -cp '/app/app.jar:/app/dependency/*' com.lyapunov.cli.ReliabilityMetricsCli /textfile/lyapunov-reliability.prom || echo "Reliability metrics update failed";
+          chmod 644 /textfile/lyapunov-workers.prom /textfile/lyapunov-reliability.prom 2>/dev/null || true;
           sleep 15;
         done
     environment:
