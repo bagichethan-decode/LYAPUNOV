@@ -169,10 +169,6 @@ public final class KafkaInboxConsumerCli {
                             Thread.currentThread().interrupt();
                             break;
                         } catch (Exception cycleFailure) {
-                            if (cycleFailure instanceof InterruptedException) {
-                                Thread.currentThread().interrupt();
-                                break;
-                            }
                             log.error(
                                 "Inbox consumer cycle failed; consumer={}",
                                 consumerName,

@@ -343,6 +343,7 @@ public final class KafkaInboxConsumer implements AutoCloseable {
     public void wakeup() {
         consumer.wakeup();
     }
+
     private static String requiredHeader(
         ConsumerRecord<String, String> record,
         String headerName
@@ -408,7 +409,6 @@ public final class KafkaInboxConsumer implements AutoCloseable {
             }
         }
     }
-
 
     @Override
     public void close() {
