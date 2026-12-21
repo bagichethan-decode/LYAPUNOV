@@ -1,0 +1,162 @@
+﻿### single-writer baseline / run 1
+LYAPUNOV_LOAD_BENCHMARK
+run_id=a5b9b120-4723-4034-b01d-95a13a743bef
+started_at=2026-12-21T16:26:01.461811500Z
+requested_events=5000
+concurrency=1
+inserted=5000
+duplicates=0
+injected_failures=0
+sql_or_worker_errors=0
+elapsed_seconds=14.638
+throughput_ops_per_sec=341.58
+latency_p50_ms=2.765
+latency_p95_ms=4.250
+latency_p99_ms=5.485
+note=Injected failures are deliberate skipped attempts; rerun with failure-rate 0 for baseline.
+cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = 'a5b9b120-4723-4034-b01d-95a13a743bef';
+
+### single-writer baseline / run 2
+LYAPUNOV_LOAD_BENCHMARK
+run_id=cc0e9575-2e79-4380-b7b0-2354852e1de5
+started_at=2026-12-21T16:26:17.167320Z
+requested_events=5000
+concurrency=1
+inserted=5000
+duplicates=0
+injected_failures=0
+sql_or_worker_errors=0
+elapsed_seconds=15.900
+throughput_ops_per_sec=314.47
+latency_p50_ms=3.216
+latency_p95_ms=4.429
+latency_p99_ms=5.456
+note=Injected failures are deliberate skipped attempts; rerun with failure-rate 0 for baseline.
+cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = 'cc0e9575-2e79-4380-b7b0-2354852e1de5';
+
+### single-writer baseline / run 3
+LYAPUNOV_LOAD_BENCHMARK
+run_id=540ac544-98e8-4d19-a0a3-733914cfea20
+started_at=2026-12-21T16:26:34.156414Z
+requested_events=5000
+concurrency=1
+inserted=5000
+duplicates=0
+injected_failures=0
+sql_or_worker_errors=0
+elapsed_seconds=14.375
+throughput_ops_per_sec=347.82
+latency_p50_ms=2.728
+latency_p95_ms=4.289
+latency_p99_ms=5.621
+note=Injected failures are deliberate skipped attempts; rerun with failure-rate 0 for baseline.
+cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = '540ac544-98e8-4d19-a0a3-733914cfea20';
+
+### 8-writer baseline / run 1
+LYAPUNOV_LOAD_BENCHMARK
+run_id=a0000bac-3f7e-4349-9922-803160785da7
+started_at=2026-12-21T16:26:49.768291200Z
+requested_events=5000
+concurrency=8
+inserted=5000
+duplicates=0
+injected_failures=0
+sql_or_worker_errors=0
+elapsed_seconds=2.198
+throughput_ops_per_sec=2275.21
+latency_p50_ms=3.211
+latency_p95_ms=4.408
+latency_p99_ms=5.176
+note=Injected failures are deliberate skipped attempts; rerun with failure-rate 0 for baseline.
+cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = 'a0000bac-3f7e-4349-9922-803160785da7';
+
+### 8-writer baseline / run 2
+LYAPUNOV_LOAD_BENCHMARK
+run_id=e8fe303e-8fac-4a6b-a6cc-b90ca2ce1fde
+started_at=2026-12-21T16:26:53.095796200Z
+requested_events=5000
+concurrency=8
+inserted=5000
+duplicates=0
+injected_failures=0
+sql_or_worker_errors=0
+elapsed_seconds=2.067
+throughput_ops_per_sec=2419.25
+latency_p50_ms=3.072
+latency_p95_ms=4.165
+latency_p99_ms=4.952
+note=Injected failures are deliberate skipped attempts; rerun with failure-rate 0 for baseline.
+cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = 'e8fe303e-8fac-4a6b-a6cc-b90ca2ce1fde';
+
+### 8-writer baseline / run 3
+LYAPUNOV_LOAD_BENCHMARK
+run_id=8864753e-dd44-4349-aaba-b807dd51314c
+started_at=2026-12-21T16:26:56.207059300Z
+requested_events=5000
+concurrency=8
+inserted=5000
+duplicates=0
+injected_failures=0
+sql_or_worker_errors=0
+elapsed_seconds=2.194
+throughput_ops_per_sec=2278.71
+latency_p50_ms=3.188
+latency_p95_ms=4.629
+latency_p99_ms=5.985
+note=Injected failures are deliberate skipped attempts; rerun with failure-rate 0 for baseline.
+cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = '8864753e-dd44-4349-aaba-b807dd51314c';
+
+### 8-writer with duplicates / run 1
+LYAPUNOV_LOAD_BENCHMARK
+run_id=a96769b2-5d1c-40a9-8757-5e9ef12aa75e
+started_at=2026-12-21T16:26:59.408594900Z
+requested_events=5000
+concurrency=8
+inserted=4500
+duplicates=500
+injected_failures=0
+sql_or_worker_errors=0
+elapsed_seconds=2.103
+throughput_ops_per_sec=2377.07
+latency_p50_ms=3.156
+latency_p95_ms=4.668
+latency_p99_ms=6.517
+note=Injected failures are deliberate skipped attempts; rerun with failure-rate 0 for baseline.
+cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = 'a96769b2-5d1c-40a9-8757-5e9ef12aa75e';
+
+### 8-writer with duplicates / run 2
+LYAPUNOV_LOAD_BENCHMARK
+run_id=a5f5cfe5-33ea-40bb-a4bc-f91024dde556
+started_at=2026-12-21T16:27:02.682483200Z
+requested_events=5000
+concurrency=8
+inserted=4500
+duplicates=500
+injected_failures=0
+sql_or_worker_errors=0
+elapsed_seconds=2.089
+throughput_ops_per_sec=2393.44
+latency_p50_ms=3.205
+latency_p95_ms=4.488
+latency_p99_ms=5.179
+note=Injected failures are deliberate skipped attempts; rerun with failure-rate 0 for baseline.
+cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = 'a5f5cfe5-33ea-40bb-a4bc-f91024dde556';
+
+### 8-writer with duplicates / run 3
+LYAPUNOV_LOAD_BENCHMARK
+run_id=35ff8fa6-ad3d-4cb5-86db-5ac39997abf4
+started_at=2026-12-21T16:27:05.876655200Z
+requested_events=5000
+concurrency=8
+inserted=4500
+duplicates=500
+injected_failures=0
+sql_or_worker_errors=0
+elapsed_seconds=2.043
+throughput_ops_per_sec=2447.84
+latency_p50_ms=3.064
+latency_p95_ms=4.305
+latency_p99_ms=5.718
+note=Injected failures are deliberate skipped attempts; rerun with failure-rate 0 for baseline.
+cleanup_sql=DELETE FROM lyapunov_benchmark_events WHERE run_id = '35ff8fa6-ad3d-4cb5-86db-5ac39997abf4';
+
