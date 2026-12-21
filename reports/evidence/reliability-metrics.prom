@@ -6,7 +6,7 @@ lyapunov_outbox_pending 0
 lyapunov_outbox_claimed 0
 # HELP lyapunov_outbox_published Outbox events successfully published to Kafka.
 # TYPE lyapunov_outbox_published gauge
-lyapunov_outbox_published 63
+lyapunov_outbox_published 75
 # HELP lyapunov_outbox_dead_letters Outbox events escalated to DEAD after exhausting retries.
 # TYPE lyapunov_outbox_dead_letters gauge
 lyapunov_outbox_dead_letters 0
@@ -15,7 +15,7 @@ lyapunov_outbox_dead_letters 0
 lyapunov_outbox_skipped 0
 # HELP lyapunov_outbox_retries_total Cumulative publication retries recorded on outbox events.
 # TYPE lyapunov_outbox_retries_total counter
-lyapunov_outbox_retries_total 36
+lyapunov_outbox_retries_total 48
 # HELP lyapunov_outbox_retries_due Retryable outbox events whose backoff has elapsed.
 # TYPE lyapunov_outbox_retries_due gauge
 lyapunov_outbox_retries_due 0
@@ -48,7 +48,7 @@ lyapunov_outbox_oldest_claimed_age_seconds 0.000
 lyapunov_outbox_oldest_dead_age_seconds 0.000
 # HELP lyapunov_worker_last_successful_publish_age_seconds Age of the most recent successful worker publish.
 # TYPE lyapunov_worker_last_successful_publish_age_seconds gauge
-lyapunov_worker_last_successful_publish_age_seconds 2.846
+lyapunov_worker_last_successful_publish_age_seconds 9.704
 # HELP lyapunov_reliability_snapshot_timestamp_seconds Database clock when this snapshot was collected.
 # TYPE lyapunov_reliability_snapshot_timestamp_seconds gauge
-lyapunov_reliability_snapshot_timestamp_seconds 1797870858.000
+lyapunov_reliability_snapshot_timestamp_seconds 1797871132.000
