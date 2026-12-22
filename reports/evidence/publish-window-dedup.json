@@ -1,19 +1,19 @@
 {
   "scenario" : "publish-window-dedup",
   "verdict" : "PASS",
-  "startedAt" : "2026-12-21T18:14:05.613722300Z",
-  "finishedAt" : "2026-12-21T18:14:40.540316900Z",
-  "elapsedMillis" : 34926,
+  "startedAt" : "2026-12-22T18:21:14.149153200Z",
+  "finishedAt" : "2026-12-22T18:21:42.280550Z",
+  "elapsedMillis" : 28131,
   "summary" : {
     "scenario" : "publish crash window and inbox deduplication",
     "workerId" : "lyapunov-publish-window-worker",
     "consumerName" : "lyapunov-publish-window-consumer",
-    "consumerGroupId" : "lyapunov-publish-window-verifier-cb6cb528-9169-43ca-8264-289c093f8699",
-    "topic" : "lyapunov-publish-window-a01a46d6-eb71-415e-9458-bb94cb86b799",
-    "classpath" : "lyapunov-0.1.0-SNAPSHOT-all.jar"
+    "consumerGroupId" : "lyapunov-publish-window-verifier-cf12c99b-22be-497f-a85b-46bcf099b143",
+    "topic" : "lyapunov-publish-window-f63bb6d4-ee28-447f-934f-89abd783d302",
+    "classpath" : "lyapunov-0.1.0-all.jar"
   },
   "metrics" : {
-    "eventId" : "e5aab5a3-7999-4bbf-abaa-977df70d6a37",
+    "eventId" : "a5eee767-9552-4d97-a624-8e88dfabe930",
     "kafkaCopies" : 2,
     "expectedCommittedOffset" : 2,
     "committedOffset" : 2,
@@ -26,14 +26,14 @@
     "heartbeatStopped" : true,
     "atLeastOnceObservedCopies" : 2,
     "deliveryGuarantee" : "at-least-once Kafka delivery with transactional inbox deduplication",
-    "crashWorkerLog" : "========================================\r\nLYAPUNOV OUTBOX RELAY WORKER\r\n========================================\r\nWorker ID: lyapunov-publish-window-worker\r\nInstance ID: 62221bd0-fd77-492c-b781-65e26b192979\r\nDatabase: jdbc:postgresql://localhost:5432/lyapunov\r\nKafka: localhost:9092\r\nTopic: lyapunov-publish-window-a01a46d6-eb71-415e-9458-bb94cb86b799\r\nBatch size: 10\r\nMax retries: 8\r\n========================================\r\n23:44:15.497 INFO  com.lyapunov.schema.SchemaBootstrap - LYAPUNOV schema verified/applied from /db/init.sql\r\nRelay worker started. Press Ctrl+C to stop.\r\n23:44:17.741 WARN  c.lyapunov.chaos.ChaosControlService - Chaos fault armed from database: fault=post_publish_crash expiresAt=2026-12-21T18:14:27.608034Z requestedBy=publish-window-evidence-cli\r\nChaos post_publish_crash injected; exiting with 70\r\nRelay worker stopped.\r\n",
-    "replayWorkerLog" : "========================================\r\nLYAPUNOV OUTBOX RELAY WORKER\r\n========================================\r\nWorker ID: lyapunov-publish-window-worker\r\nInstance ID: 1aa4b339-bd29-4c4b-9c1f-3aec95e8698a\r\nDatabase: jdbc:postgresql://localhost:5432/lyapunov\r\nKafka: localhost:9092\r\nTopic: lyapunov-publish-window-a01a46d6-eb71-415e-9458-bb94cb86b799\r\nBatch size: 10\r\nMax retries: 8\r\n========================================\r\n23:44:29.990 INFO  com.lyapunov.schema.SchemaBootstrap - LYAPUNOV schema verified/applied from /db/init.sql\r\nRelay worker started. Press Ctrl+C to stop.\r\n",
-    "consumerLog" : "========================================\r\nLYAPUNOV KAFKA INBOX CONSUMER\r\n========================================\r\nConsumer name: lyapunov-publish-window-consumer\r\nKafka group: lyapunov-publish-window-verifier-cb6cb528-9169-43ca-8264-289c093f8699\r\nDatabase: jdbc:postgresql://localhost:5432/lyapunov\r\nKafka: localhost:9092\r\nTopic: lyapunov-publish-window-a01a46d6-eb71-415e-9458-bb94cb86b799\r\nMax business attempts: 5\r\nMax poll records: 10\r\nMax poll interval (ms): 300000\r\n========================================\r\n23:44:38.368 INFO  com.lyapunov.schema.SchemaBootstrap - LYAPUNOV schema verified/applied from /db/init.sql\r\nInbox consumer started. Press Ctrl+C to stop.\r\n23:44:40.413 INFO  c.lyapunov.cli.KafkaInboxConsumerCli - Processed 2 Kafka record(s) for consumer=lyapunov-publish-window-consumer\r\n"
+    "crashWorkerLog" : "========================================\r\nLYAPUNOV OUTBOX RELAY WORKER\r\n========================================\r\nWorker ID: lyapunov-publish-window-worker\r\nInstance ID: ed081964-c9ad-425a-ad1c-3af57cbb097a\r\nDatabase: jdbc:postgresql://localhost:5432/lyapunov\r\nKafka: localhost:9092\r\nTopic: lyapunov-publish-window-f63bb6d4-ee28-447f-934f-89abd783d302\r\nBatch size: 10\r\nMax retries: 8\r\n========================================\r\n23:51:21.365 INFO  com.lyapunov.schema.SchemaBootstrap - LYAPUNOV schema verified/applied from /db/init.sql\r\nRelay worker started. Press Ctrl+C to stop.\r\n23:51:22.707 WARN  c.lyapunov.chaos.ChaosControlService - Chaos fault armed from database: fault=post_publish_crash expiresAt=2026-12-22T18:21:32.626930Z requestedBy=publish-window-evidence-cli\r\nChaos post_publish_crash injected; exiting with 70\r\nRelay worker stopped.\r\n",
+    "replayWorkerLog" : "========================================\r\nLYAPUNOV OUTBOX RELAY WORKER\r\n========================================\r\nWorker ID: lyapunov-publish-window-worker\r\nInstance ID: d87b2658-8e03-4ba7-be9c-02cf1900eb96\r\nDatabase: jdbc:postgresql://localhost:5432/lyapunov\r\nKafka: localhost:9092\r\nTopic: lyapunov-publish-window-f63bb6d4-ee28-447f-934f-89abd783d302\r\nBatch size: 10\r\nMax retries: 8\r\n========================================\r\n23:51:33.410 INFO  com.lyapunov.schema.SchemaBootstrap - LYAPUNOV schema verified/applied from /db/init.sql\r\nRelay worker started. Press Ctrl+C to stop.\r\n",
+    "consumerLog" : "========================================\r\nLYAPUNOV KAFKA INBOX CONSUMER\r\n========================================\r\nConsumer name: lyapunov-publish-window-consumer\r\nKafka group: lyapunov-publish-window-verifier-cf12c99b-22be-497f-a85b-46bcf099b143\r\nDatabase: jdbc:postgresql://localhost:5432/lyapunov\r\nKafka: localhost:9092\r\nTopic: lyapunov-publish-window-f63bb6d4-ee28-447f-934f-89abd783d302\r\nMax business attempts: 5\r\nMax poll records: 10\r\nMax poll interval (ms): 300000\r\n========================================\r\n23:51:39.520 INFO  com.lyapunov.schema.SchemaBootstrap - LYAPUNOV schema verified/applied from /db/init.sql\r\nInbox consumer started. Press Ctrl+C to stop.\r\n23:51:42.148 INFO  c.lyapunov.cli.KafkaInboxConsumerCli - Processed 2 Kafka record(s) for consumer=lyapunov-publish-window-consumer\r\n"
   },
   "steps" : [ {
     "name" : "worker_start",
     "status" : "PASS",
-    "at" : "2026-12-21T18:14:17.606056200Z",
+    "at" : "2026-12-22T18:21:22.625596100Z",
     "details" : {
       "workerId" : "lyapunov-publish-window-worker"
     },
@@ -41,72 +41,72 @@
   }, {
     "name" : "fault_armed_post_publish_crash",
     "status" : "PASS",
-    "at" : "2026-12-21T18:14:17.642765200Z",
+    "at" : "2026-12-22T18:21:22.639283800Z",
     "details" : {
-      "durationMillis" : 10000,
+      "expiresAt" : "2026-12-22T18:21:32.626930Z",
       "fault" : "post_publish_crash",
-      "expiresAt" : "2026-12-21T18:14:27.608034Z"
+      "durationMillis" : 10000
     },
     "note" : "Armed a fatal fault in the shared PostgreSQL chaos channel"
   }, {
     "name" : "crash_before_publication",
     "status" : "PASS",
-    "at" : "2026-12-21T18:14:20.029914500Z",
+    "at" : "2026-12-22T18:21:23.656967100Z",
     "details" : {
-      "retryCount" : 0,
-      "processExited" : true,
-      "outboxStatus" : "CLAIMED",
-      "heartbeatStopped" : true,
+      "exitCode" : 70,
       "expectedExitCode" : 70,
-      "exitCode" : 70
+      "heartbeatStopped" : true,
+      "outboxStatus" : "CLAIMED",
+      "processExited" : true,
+      "retryCount" : 0
     },
     "note" : "Worker died after the fault; PostgreSQL had not marked the event PUBLISHED"
   }, {
     "name" : "kafka_accepted_before_publication",
     "status" : "PASS",
-    "at" : "2026-12-21T18:14:22.319811300Z",
+    "at" : "2026-12-22T18:21:25.015926300Z",
     "details" : {
-      "eventId" : "e5aab5a3-7999-4bbf-abaa-977df70d6a37",
+      "observedInKafka" : 1,
       "outboxStatus" : "CLAIMED",
-      "observedInKafka" : 1
+      "eventId" : "a5eee767-9552-4d97-a624-8e88dfabe930"
     },
     "note" : "Kafka had already acknowledged the record when the worker died"
   }, {
     "name" : "lease_expired_for_replay",
     "status" : "PASS",
-    "at" : "2026-12-21T18:14:25.577880Z",
+    "at" : "2026-12-22T18:21:30.704561200Z",
     "details" : {
       "leaseExpired" : true,
-      "eventId" : "e5aab5a3-7999-4bbf-abaa-977df70d6a37"
+      "eventId" : "a5eee767-9552-4d97-a624-8e88dfabe930"
     },
     "note" : "The abandoned claim became eligible for another worker cycle"
   }, {
     "name" : "replay_published",
     "status" : "PASS",
-    "at" : "2026-12-21T18:14:32.428389100Z",
+    "at" : "2026-12-22T18:21:35.971870700Z",
     "details" : {
-      "publishedInDatabase" : true,
       "outboxStatus" : "PUBLISHED",
+      "publishedInDatabase" : true,
       "workerRestarted" : true
     },
     "note" : "A fresh worker republished the event after the lease expired"
   }, {
     "name" : "duplicate_kafka_delivery",
     "status" : "PASS",
-    "at" : "2026-12-21T18:14:33.785561Z",
+    "at" : "2026-12-22T18:21:36.628973900Z",
     "details" : {
-      "eventId" : "e5aab5a3-7999-4bbf-abaa-977df70d6a37",
+      "allCopiesHaveSameEventId" : true,
       "kafkaCopies" : 2,
-      "allCopiesHaveSameEventId" : true
+      "eventId" : "a5eee767-9552-4d97-a624-8e88dfabe930"
     },
     "note" : "Kafka delivered the same event twice because publication was not committed before the crash"
   }, {
     "name" : "consumer_committed_both_copies",
     "status" : "PASS",
-    "at" : "2026-12-21T18:14:40.505602200Z",
+    "at" : "2026-12-22T18:21:42.235231700Z",
     "details" : {
-      "consumerGroupId" : "lyapunov-publish-window-verifier-cb6cb528-9169-43ca-8264-289c093f8699",
-      "topic" : "lyapunov-publish-window-a01a46d6-eb71-415e-9458-bb94cb86b799",
+      "consumerGroupId" : "lyapunov-publish-window-verifier-cf12c99b-22be-497f-a85b-46bcf099b143",
+      "topic" : "lyapunov-publish-window-f63bb6d4-ee28-447f-934f-89abd783d302",
       "partition" : 0,
       "kafkaCopies" : 2,
       "expectedCommittedOffset" : 2,
@@ -116,13 +116,13 @@
   }, {
     "name" : "single_business_effect",
     "status" : "PASS",
-    "at" : "2026-12-21T18:14:40.515092800Z",
+    "at" : "2026-12-22T18:21:42.248456800Z",
     "details" : {
-      "consumerCommittedBothCopies" : true,
-      "processedInboxRows" : 1,
-      "expectedCommittedOffset" : 2,
-      "committedOffset" : 2,
       "businessEffects" : 1,
+      "committedOffset" : 2,
+      "expectedCommittedOffset" : 2,
+      "processedInboxRows" : 1,
+      "consumerCommittedBothCopies" : true,
       "kafkaCopies" : 2
     },
     "note" : "After committing both Kafka copies, the transactional inbox had applied the event only once"

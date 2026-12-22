@@ -1,7 +1,9 @@
 # LYAPUNOV
 ### Distributed Event Reliability & Fault Verification Platform
 
-A Java 21 / PostgreSQL / Apache Kafka project that implements the transactional outbox pattern end to end: events are written to PostgreSQL, relayed to Kafka by a lease-fenced worker, and consumed into an idempotent PostgreSQL inbox with bounded poison-pill handling.
+A Java 21 / PostgreSQL / Apache Kafka reliability engineering and demonstration platform that implements the transactional outbox pattern end to end: events are written to PostgreSQL, relayed to Kafka by a lease-fenced worker, and consumed into an idempotent PostgreSQL inbox with bounded poison-pill handling.
+
+> **Scope:** LYAPUNOV is a local/demo reliability testing and learning platform, not a production-ready event platform or a drop-in atomic enqueue API for an arbitrary separate business database. See [Integrating your application](docs/INTEGRATING_YOUR_APPLICATION.md) for the exact integration boundary and a runnable single-transaction sample.
 
 ![Java](https://img.shields.io/badge/Java-21-orange?logo=openjdk)
 ![Kafka](https://img.shields.io/badge/Apache_Kafka-3.7-black?logo=apachekafka)
@@ -20,12 +22,14 @@ In distributed systems, events can be lost, delivered more than once, processed 
 - **Kafka publishing** with delivery metadata in record headers
 - **Idempotent consumer** using a PostgreSQL inbox (`consumer_inbox`) and a projection (`consumer_processed_events`)
 - **Bounded poison-pill handling** with durable attempt counts in `consumer_dead_letters`
-- **Two verification paths**: a live end-to-end verifier and a deterministic in-memory fault simulator
+- **Three verification modes plus publish-window evidence**: live Kafka verification, a deterministic in-memory fault simulator, real-process recovery evidence, and publish-window crash/deduplication evidence
 - **Cross-process fault injection** through a durable PostgreSQL control channel, including real worker process crashes
 - **Real-process recovery evidence** that launches, fails, restarts and verifies an actual worker process
 - **Observability** through worker heartbeats, retry/DLQ/latency/recovery metrics, Prometheus alerts and provisioned Grafana dashboards
 
 **Delivery model:** at-least-once delivery with consumer-side database deduplication. This provides effectively-once database processing per `(consumer_name, event_id)`; it does not guarantee exactly-once execution of arbitrary external side effects.
+
+**Integration boundary:** `POST /api/v1/events` stores an event in LYAPUNOV's own PostgreSQL database in its own transaction; it cannot atomically include a write to your application's separate database. For a real "save business data + enqueue event" transaction, your application and LYAPUNOV's outbox tables must share one PostgreSQL database and one JDBC transaction (`OutboxRepository.enqueue(connection, ...)`). See [docs/INTEGRATING_YOUR_APPLICATION.md](docs/INTEGRATING_YOUR_APPLICATION.md).
 
 ## Architecture
 
@@ -78,15 +82,16 @@ See [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md) for the full service and co
 7. **Schema:** `docker/init.sql` is the single source of truth. Services also apply it idempotently at startup (`SchemaBootstrap`), so existing Docker volumes pick up new tables without being recreated.
 8. **Verification:** `ReliabilityVerifier` compares `outbox_events` against live Kafka headers and exits non-zero on missing, duplicate, unexpected, or out-of-order events. `ExperimentRunner` is a separate deterministic in-memory simulator.
 
-## Fault Verification: Three Distinct Modes
+## Fault Verification: Three Modes and Publish-Window Evidence
 
 | Mode | Class | What it does | Scope |
 | --- | --- | --- | --- |
 | **Live verification** | `com.lyapunov.verifier.ReliabilityVerifier` | Reads expected events from PostgreSQL `outbox_events`, consumes actual Kafka records, parses `lyapunov-*` headers, compares with `EventVerifier` | Requires running PostgreSQL + Kafka (or the Compose stack) |
 | **Deterministic simulation** | `com.lyapunov.verifier.ExperimentRunner` | Generates a synthetic in-memory event stream, injects `DROP`, `DUPLICATE`, or `REORDER`, verifies the report, writes JSON | **Simulation only** — no Kafka or PostgreSQL involved |
-| **Real-process evidence** | `com.lyapunov.evidence.ReliabilityEvidenceCli` | Launches the actual worker OS process, injects broker outage and worker crash through PostgreSQL, observes retries/recovery, restarts the process and verifies Kafka | Requires running PostgreSQL + Kafka and a packaged jar |
+| **Real-process evidence** | `com.lyapunov.evidence.ReliabilityEvidenceCli` | Launches the actual worker OS process, injects an application-level broker-failure simulation and a worker crash through PostgreSQL, observes retries/recovery, restarts the process and verifies Kafka | Requires running PostgreSQL + Kafka and a packaged jar |
+| **Publish-window evidence** | `com.lyapunov.evidence.PublishWindowEvidenceCli` | Crashes a real relay after Kafka acknowledgement but before PostgreSQL publication, waits for the consumer group to commit both copies, then asserts one business effect | Requires running PostgreSQL + Kafka and a packaged jar |
 
-The simulation validates verifier logic but is not infrastructure evidence. Live verification reports only what is observable at check time. The evidence harness is the real fault-injection path: a `ChaosException` makes publishing genuinely fail, and `WORKER_CRASH` makes the worker process exit with code `70` before a new process drains the queued events. See [docs/RELIABILITY_EVIDENCE.md](docs/RELIABILITY_EVIDENCE.md).
+The simulation validates verifier logic but is not infrastructure evidence. Live verification reports only what is observable at check time. The evidence harnesses use real worker OS processes and durable PostgreSQL fault commands: an application-level `ChaosException` hook makes publishing fail inside the worker **without stopping Kafka or breaking the network**, and `WORKER_CRASH` makes the worker process exit with code `70` before a new process drains the queued events. See [docs/RELIABILITY_EVIDENCE.md](docs/RELIABILITY_EVIDENCE.md).
 
 ## Technology Stack
 
@@ -151,6 +156,24 @@ docker compose exec -T postgres psql -U lyapunov -d lyapunov \
   -c "SELECT consumer_name, event_id, event_type, aggregate_type, aggregate_id, sequence_number FROM consumer_processed_events;"
 ```
 
+### Integrate your own application (end-to-end sample)
+
+The curl example above injects a standalone test event; it is **not** an atomic "save my order and enqueue its event" integration. For that, use the same PostgreSQL transaction for your business row and the outbox row:
+
+```bash
+./mvnw -q -DskipTests package
+export LYAPUNOV_JDBC_URL='jdbc:postgresql://localhost:5432/lyapunov'
+export LYAPUNOV_DB_USER='lyapunov'
+export LYAPUNOV_DB_PASSWORD='password'
+
+JAR=target/lyapunov-0.1.0-all.jar
+java -cp "$JAR" com.lyapunov.sample.SampleOrderCli init
+java -cp "$JAR" com.lyapunov.sample.SampleOrderCli demo-atomicity
+java -cp "$JAR" com.lyapunov.sample.SampleOrderCli create order-sample-1 1250
+```
+
+`demo-atomicity` proves one committed order/outbox pair and one rolled-back failure leave no partial rows. `create` writes `sample_orders` and `outbox_events` in one transaction; the relay and inbox consumer then carry it through Kafka to `consumer_processed_events`. Full explanation, code, and separate-database guidance are in [docs/INTEGRATING_YOUR_APPLICATION.md](docs/INTEGRATING_YOUR_APPLICATION.md).
+
 ### Run the live verifier
 
 The verifier uses the same application image and environment as the `consumer` service, but runs as a one-off process:
@@ -187,12 +210,12 @@ export LYAPUNOV_DB_USER='lyapunov'
 export LYAPUNOV_DB_PASSWORD='password'
 export KAFKA_BOOTSTRAP_SERVERS='localhost:9092'
 
-java -cp target/lyapunov-0.1.0-SNAPSHOT-all.jar \
+java -cp target/lyapunov-0.1.0-all.jar \
   com.lyapunov.evidence.ReliabilityEvidenceCli \
   --report-dir reports/evidence
 ```
 
-A `PASS` verdict means the worker was observed before the fault, retried a real broker outage, recovered, exited with code `70` on an injected crash, stayed queued while down, drained after restart, and produced one observed copy of each injected event in that run. Delivery is still **at-least-once** with transactional inbox deduplication; one observed copy in a run is not a general exactly-once Kafka guarantee. Reports are written to `reports/evidence`. Details are in [docs/RELIABILITY_EVIDENCE.md](docs/RELIABILITY_EVIDENCE.md).
+A `PASS` verdict means the worker was observed before the fault, retried an application-level broker-failure simulation, recovered, exited with code `70` on an injected crash, stayed queued while down, drained after restart, and produced one observed copy of each injected event in that run. The `BROKER_OUTAGE` fault throws inside `KafkaEventPublisher` and does **not** stop Kafka, isolate the network, or simulate a real broker outage. Delivery is still **at-least-once** with transactional inbox deduplication; one observed copy in a run is not a general exactly-once Kafka guarantee. Reports are written to `reports/evidence`. Details are in [docs/RELIABILITY_EVIDENCE.md](docs/RELIABILITY_EVIDENCE.md).
 
 Run `com.lyapunov.evidence.PublishWindowEvidenceCli` for the publish-window crash experiment: it kills a real relay after Kafka acknowledgement but before PostgreSQL marks the event `PUBLISHED`, waits for the consumer group to commit past both Kafka copies, then proves duplicate delivery produces only one business effect through the transactional inbox.
 
@@ -216,7 +239,7 @@ Integration tests start real `postgres:16-alpine` and `apache/kafka:3.7.0` conta
 
 ```powershell
 .\mvnw.cmd -q -DskipTests package
-java -jar target/lyapunov-0.1.0-SNAPSHOT-all.jar --help
+java -jar target/lyapunov-0.1.0-all.jar --help
 ```
 
 Commands:
@@ -231,7 +254,7 @@ lyapunov chaos arm BROKER_OUTAGE 5000 --by operator
 lyapunov chaos clear
 ```
 
-The CLI talks to the Reliability API (default `http://127.0.0.1:8081`, override with `--api-url` or `LYAPUNOV_API_URL`). `lyapunov --version` reports `LYAPUNOV 0.1.0-SNAPSHOT`, read from the Maven-filtered build version.
+The CLI talks to the Reliability API (default `http://127.0.0.1:8081`, override with `--api-url` or `LYAPUNOV_API_URL`). `lyapunov --version` reports `LYAPUNOV 0.1.0`, read from the Maven-filtered build version.
 
 ### Monitoring
 
@@ -273,6 +296,7 @@ LYAPUNOV/
 │   ├── metrics/                 # Prometheus textfile formatter
 │   ├── model/
 │   ├── repository/              # outbox, history, heartbeat repositories
+│   ├── sample/                  # Single-transaction application integration example
 │   ├── schema/                  # SchemaBootstrap
 │   ├── verifier/                # live verifier + simulation harness
 │   └── worker/                  # relay worker + Kafka publisher
@@ -293,6 +317,7 @@ LYAPUNOV/
 - [Documentation index](docs/README.md)
 - [Installation](docs/INSTALLATION.md) and [release/packaging](docs/RELEASE_AND_PACKAGING.md)
 - [Infrastructure & Compose services](docs/INFRASTRUCTURE.md)
+- [Integrating your application](docs/INTEGRATING_YOUR_APPLICATION.md) — transaction boundary and end-to-end sample
 - [REST API](docs/REST_API.md)
 - [Consumer inbox, deduplication and dead letters](docs/CONSUMER_INBOX_IDEMPOTENCY.md)
 - [Dead-letter queue operations](docs/DEAD_LETTER_OPERATIONS.md)
@@ -307,11 +332,12 @@ LYAPUNOV/
 
 ## Known Limitations
 
-- The REST APIs are unauthenticated local-development interfaces and are bound to `127.0.0.1` in Compose. Do not expose them publicly.
+- **Local/demo-only deployment:** the REST APIs are unauthenticated local-development interfaces and are bound to `127.0.0.1` in Compose. Kafka uses plaintext listeners and a documented development database password. Production needs authentication/authorization, secret management, TLS/SASL, replicated durable infrastructure, and operational procedures; see [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md#localdemo-only-deployment-boundary).
+- `POST /api/v1/events` writes only to LYAPUNOV's PostgreSQL database in its own transaction; it cannot atomically include a write to a separate business database. See [docs/INTEGRATING_YOUR_APPLICATION.md](docs/INTEGRATING_YOUR_APPLICATION.md) for the single-transaction integration pattern and its limits.
 - Kafka and PostgreSQL run as single-node containers; this is not a production HA deployment.
 - `ExperimentRunner` is an in-memory simulation and the live verifier checks an observable snapshot. Real faults are injected by `ReliabilityEvidenceCli` / `lyapunov chaos`, not by those two tools.
 - The live verifier compares every `outbox_events` row with what is currently retained in Kafka. Events older than Kafka's retention window (7 days by default) or events whose Kafka volume was reset are reported as missing even though the outbox still records them as `PUBLISHED`. Run it against a freshly started stack, or compare a bounded window, when old history exists.
 - `InboxLoadBenchmark` measures database inbox operations only, not end-to-end pipeline throughput. Real-process evidence is measured separately by `ReliabilityEvidenceCli`.
 - There is no operator CLI for replaying `consumer_dead_letters`; they are inspected directly in PostgreSQL.
 - Chaos faults are bounded operational tests for local/staging environments. Do not arm `WORKER_CRASH` or `CONSUMER_STALL` against production services.
-- The project version is `0.1.0-SNAPSHOT`; tagged releases are handled by [.github/workflows/release.yml](.github/workflows/release.yml).
+- The project version is `0.1.0`; tagged releases are handled by [.github/workflows/release.yml](.github/workflows/release.yml).

@@ -2,25 +2,33 @@
 
 All notable changes to LYAPUNOV are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.1.0] - 2026-12-22
+
+First tagged release of the local/demo reliability engineering platform.
 
 ### Added
 
+- Transactional outbox in PostgreSQL with per-aggregate sequence allocation, lease-based relay with claim-token fencing, retry backoff and DEAD-letter escalation.
+- Kafka publishing with `lyapunov-*` delivery headers and an idempotent PostgreSQL inbox consumer with bounded poison-pill handling.
 - Cross-process fault injection through the PostgreSQL `chaos_commands` table, with `lyapunov chaos arm|status|clear` and bounded automatic expiry.
-- Fault hooks for broker outage, database outage, slow publish, worker crash, consumer stall and duplicate delivery.
-- `WORKER_CRASH` exits the real worker OS process with code `70` after marking its heartbeat `STOPPED`.
-- `ReliabilityEvidenceCli`, which launches a real worker process, injects faults, observes retry/recovery in PostgreSQL and Kafka, restarts the process, and writes JSON/Markdown evidence.
-- Reliability metrics for retries, DLQ counts, latency and recovery candidates, exported as `lyapunov-reliability.prom` and visualised in a new Grafana dashboard with Prometheus alerts.
+- `ReliabilityEvidenceCli` and `PublishWindowEvidenceCli`, which launch real worker/consumer OS processes and write JSON/Markdown evidence. The publish-window harness waits for the consumer group to commit past both Kafka copies before asserting a single business effect.
+- `com.lyapunov.sample.SampleOrderCli` and `SampleOrderStore`, a runnable end-to-end example that writes a business row and an outbox row in the same PostgreSQL transaction, including an atomicity rollback demo.
+- `docs/INTEGRATING_YOUR_APPLICATION.md`, defining the exact integration boundary for same-database vs separate-database applications.
+- `BrokerOutageFaultIsApplicationLevelTest`, proving that `BROKER_OUTAGE` is an in-process publisher hook while the Kafka broker remains reachable.
+- Reliability metrics for retries, DLQ counts, latency and recovery candidates, exported as `lyapunov-reliability.prom` and visualised in a Grafana dashboard with Prometheus alerts.
 - Cross-platform distribution: shaded `*-all.jar` with all runtime dependencies, POSIX/Windows launchers, `-bin.zip` and `-bin.tar.gz` assemblies, source-install scripts and a `LICENSE` file.
 - CI packaging verification, artifact upload and evidence workflow; tagged releases attach distributable artifacts.
-- Installation, reliability evidence, release/packaging and documentation-index guides.
 
 ### Changed
 
-- The unified CLI now exposes the chaos operator commands.
-- Load-testing documentation distinguishes the database-only benchmark from real-process failure evidence.
+- Documented LYAPUNOV as a local/demo reliability testing and learning platform, not production-ready infrastructure or a drop-in atomic enqueue service for a separate business database.
+- Clarified that injected chaos faults, including `BROKER_OUTAGE`, are application-level simulations rather than stopped brokers, network partitions or database outages.
+- Clarified that `InboxLoadBenchmark` measures database inbox persistence only, not end-to-end Kafka throughput.
+- Unified CLI exposes chaos operator commands; version is `0.1.0`, matching the Maven build and distribution artifacts.
 
 ### Verification
 
-- Full Maven test suite passes with Testcontainers PostgreSQL and Kafka.
-- Real-process evidence harness reports `PASS` with zero missing, duplicate, unexpected or out-of-order events.
+- Java 21 `clean verify` passes with Testcontainers PostgreSQL and Kafka.
+- GitHub CI is green on Java 21, including both real-process evidence harnesses.
+- Committed evidence reports have verdict `PASS`, with two publish-window Kafka copies, a committed offset past both copies, and one business effect/inbox row.
+- Shaded jar, ZIP and TAR distributions pass integrity and launcher smoke checks.

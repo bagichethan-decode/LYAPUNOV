@@ -61,7 +61,7 @@ import java.util.stream.Stream;
  * reliabilityEvidenceCli [--events 6] [--failure-events 3]
  *   [--restart-events 3] [--fault-duration-ms 4000]
  *   [--timeout-seconds 60] [--report-dir reports/evidence]
- *   [--classpath target/lyapunov-0.1.0-SNAPSHOT-all.jar]
+ *   [--classpath target/lyapunov-0.1.0-all.jar]
  * </pre>
  */
 public final class ReliabilityEvidenceCli {
@@ -215,7 +215,7 @@ public final class ReliabilityEvidenceCli {
                     "maxRetryCount", retries.maxRetryCount,
                     "chaosExceptionFingerprints", chaosFingerprints
                 ),
-                "Broker outage caused real ChaosException failures and persisted retries"
+                "Application-level broker-failure simulation caused ChaosException failures and persisted retries"
             );
 
             commands.clear();
@@ -308,7 +308,7 @@ public final class ReliabilityEvidenceCli {
                     "recoveryMillis", restartRecoveryMillis,
                     "downWindowMillis", elapsedMillis(downStart)
                 ),
-                "A fresh worker process drained the events queued during the outage"
+                "A fresh worker process drained the events queued while the worker was down"
             );
 
             // Phase 4: verify the complete durable stream against Kafka.
@@ -428,7 +428,7 @@ public final class ReliabilityEvidenceCli {
 
             Options:
               --events N            baseline events (default 6)
-              --failure-events N    events published during broker outage (default 3)
+              --failure-events N    events published during broker-failure simulation (default 3)
               --restart-events N    events queued while worker is down (default 3)
               --fault-duration-ms N bounded fault duration (default 4000)
               --timeout-seconds N   per-phase verification timeout (default 60)

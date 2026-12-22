@@ -12,7 +12,11 @@ import java.util.Locale;
 public enum ChaosFault {
     /** No fault active. */
     NONE,
-    /** Publishing to Kafka fails as if the broker were unavailable. */
+    /**
+     * Publishing fails before {@code producer.send} as if the broker were
+     * unavailable. This is an application-level fault hook; the Kafka broker
+     * and network remain running.
+     */
     BROKER_OUTAGE,
     /** Database calls fail as if PostgreSQL were unavailable. */
     DATABASE_OUTAGE,

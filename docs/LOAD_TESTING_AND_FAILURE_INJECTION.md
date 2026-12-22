@@ -24,14 +24,14 @@ Run the benchmark with the single shaded jar:
 
 ```powershell
 .\mvnw.cmd -q -DskipTests package
-java -cp "target\lyapunov-0.1.0-SNAPSHOT-all.jar" com.lyapunov.benchmark.InboxLoadBenchmark --events 10000 --concurrency 8 --duplicate-rate 0.10 --failure-rate 0
+java -cp "target\lyapunov-0.1.0-all.jar" com.lyapunov.benchmark.InboxLoadBenchmark --events 10000 --concurrency 8 --duplicate-rate 0.10 --failure-rate 0
 ```
 
 Linux/macOS/WSL:
 
 ```bash
 ./mvnw -q -DskipTests package
-java -cp target/lyapunov-0.1.0-SNAPSHOT-all.jar com.lyapunov.benchmark.InboxLoadBenchmark --events 10000 --concurrency 8 --duplicate-rate 0.10 --failure-rate 0
+java -cp target/lyapunov-0.1.0-all.jar com.lyapunov.benchmark.InboxLoadBenchmark --events 10000 --concurrency 8 --duplicate-rate 0.10 --failure-rate 0
 ```
 
 Use Java 21 for representative numbers so measurements match the CI JDK (`.github/workflows/ci.yml`). The committed report and raw runs were regenerated on Java 21.
@@ -39,10 +39,10 @@ Use Java 21 for representative numbers so measurements match the CI JDK (`.githu
 Run a baseline first with `--failure-rate 0`. Then vary one parameter at a time:
 
 ```powershell
-java -cp "target\lyapunov-0.1.0-SNAPSHOT-all.jar" com.lyapunov.benchmark.InboxLoadBenchmark --events 50000 --concurrency 1 --duplicate-rate 0 --failure-rate 0
-java -cp "target\lyapunov-0.1.0-SNAPSHOT-all.jar" com.lyapunov.benchmark.InboxLoadBenchmark --events 50000 --concurrency 4 --duplicate-rate 0 --failure-rate 0
-java -cp "target\lyapunov-0.1.0-SNAPSHOT-all.jar" com.lyapunov.benchmark.InboxLoadBenchmark --events 50000 --concurrency 8 --duplicate-rate 0.10 --failure-rate 0
-java -cp "target\lyapunov-0.1.0-SNAPSHOT-all.jar" com.lyapunov.benchmark.InboxLoadBenchmark --events 50000 --concurrency 8 --duplicate-rate 0.10 --failure-rate 0.02
+java -cp "target\lyapunov-0.1.0-all.jar" com.lyapunov.benchmark.InboxLoadBenchmark --events 50000 --concurrency 1 --duplicate-rate 0 --failure-rate 0
+java -cp "target\lyapunov-0.1.0-all.jar" com.lyapunov.benchmark.InboxLoadBenchmark --events 50000 --concurrency 4 --duplicate-rate 0 --failure-rate 0
+java -cp "target\lyapunov-0.1.0-all.jar" com.lyapunov.benchmark.InboxLoadBenchmark --events 50000 --concurrency 8 --duplicate-rate 0.10 --failure-rate 0
+java -cp "target\lyapunov-0.1.0-all.jar" com.lyapunov.benchmark.InboxLoadBenchmark --events 50000 --concurrency 8 --duplicate-rate 0.10 --failure-rate 0.02
 ```
 
 ## Metrics
@@ -73,4 +73,4 @@ Do not truncate the table; that would remove other benchmark runs.
 3. Keep database/container settings constant when comparing commits.
 4. Report p50/p95/p99 alongside throughput; throughput alone hides tail latency.
 5. Do not claim exactly-once delivery or end-to-end performance from this database-only benchmark.
-6. This benchmark does not simulate a worker crash, Kafka broker outage, or consumer offset replay. Those are exercised by the real-process harness in [RELIABILITY_EVIDENCE.md](RELIABILITY_EVIDENCE.md).
+6. This benchmark does not simulate a worker crash, Kafka broker outage, or consumer offset replay. The real-process harness in [RELIABILITY_EVIDENCE.md](RELIABILITY_EVIDENCE.md) exercises injected application-level publisher failures, worker process crashes, and consumer offset replay; stopping or isolating the Kafka broker is a separate infrastructure experiment.

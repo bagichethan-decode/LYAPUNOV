@@ -2,15 +2,15 @@
 LYAPUNOV OUTBOX RELAY WORKER
 ========================================
 Worker ID: lyapunov-publish-window-worker
-Instance ID: 62221bd0-fd77-492c-b781-65e26b192979
+Instance ID: ed081964-c9ad-425a-ad1c-3af57cbb097a
 Database: jdbc:postgresql://localhost:5432/lyapunov
 Kafka: localhost:9092
-Topic: lyapunov-publish-window-a01a46d6-eb71-415e-9458-bb94cb86b799
+Topic: lyapunov-publish-window-f63bb6d4-ee28-447f-934f-89abd783d302
 Batch size: 10
 Max retries: 8
 ========================================
-23:44:15.497 INFO  com.lyapunov.schema.SchemaBootstrap - LYAPUNOV schema verified/applied from /db/init.sql
+23:51:21.365 INFO  com.lyapunov.schema.SchemaBootstrap - LYAPUNOV schema verified/applied from /db/init.sql
 Relay worker started. Press Ctrl+C to stop.
-23:44:17.741 WARN  c.lyapunov.chaos.ChaosControlService - Chaos fault armed from database: fault=post_publish_crash expiresAt=2026-12-21T18:14:27.608034Z requestedBy=publish-window-evidence-cli
+23:51:22.707 WARN  c.lyapunov.chaos.ChaosControlService - Chaos fault armed from database: fault=post_publish_crash expiresAt=2026-12-22T18:21:32.626930Z requestedBy=publish-window-evidence-cli
 Chaos post_publish_crash injected; exiting with 70
 Relay worker stopped.

@@ -2,95 +2,101 @@
 LYAPUNOV OUTBOX RELAY WORKER
 ========================================
 Worker ID: lyapunov-evidence-worker
-Instance ID: f3f39b08-1ea2-451d-9c2c-5c5a4419ba83
+Instance ID: 192d06ea-5b16-4168-a169-e4f6b5740a33
 Database: jdbc:postgresql://localhost:5432/lyapunov
 Kafka: localhost:9092
-Topic: lyapunov-evidence-f8643f98-8dbd-442b-835f-2532b55a53b2
+Topic: lyapunov-evidence-537784cc-0e69-493b-8939-307336515e9c
 Batch size: 50
 Max retries: 8
 ========================================
-23:44:44.383 INFO  com.lyapunov.schema.SchemaBootstrap - LYAPUNOV schema verified/applied from /db/init.sql
+23:51:50.290 INFO  com.lyapunov.schema.SchemaBootstrap - LYAPUNOV schema verified/applied from /db/init.sql
 Relay worker started. Press Ctrl+C to stop.
-23:44:48.365 WARN  c.lyapunov.chaos.ChaosControlService - Chaos fault armed from database: fault=broker_outage expiresAt=2026-12-21T18:14:51.682642Z requestedBy=reliability-evidence-cli
-23:44:49.276 ERROR c.lyapunov.worker.OutboxRelayWorker - Outbox delivery failed; eventId=3340f573-a2a4-4e8f-bcf7-2011ab68cf89, retryCount=0
+23:51:54.341 WARN  c.lyapunov.chaos.ChaosControlService - Chaos fault armed from database: fault=broker_outage expiresAt=2026-12-22T18:21:57.668031Z requestedBy=reliability-evidence-cli
+23:51:55.254 ERROR c.lyapunov.worker.OutboxRelayWorker - Outbox delivery failed; eventId=74c12761-0404-4c02-af6c-c5989b51b58c, retryCount=0
 com.lyapunov.chaos.ChaosException: chaos:broker_outage: broker unavailable
 	at com.lyapunov.worker.KafkaEventPublisher.publish(KafkaEventPublisher.java:65)
 	at com.lyapunov.worker.OutboxRelayWorker.runOneCycle(OutboxRelayWorker.java:99)
 	at com.lyapunov.worker.OutboxRelayWorker.run(OutboxRelayWorker.java:140)
 	at com.lyapunov.cli.OutboxRelayWorkerCli.main(OutboxRelayWorkerCli.java:182)
-23:44:49.389 ERROR c.lyapunov.worker.OutboxRelayWorker - Outbox delivery failed; eventId=42760723-357d-44c5-b585-49345a49b385, retryCount=0
+23:51:55.373 ERROR c.lyapunov.worker.OutboxRelayWorker - Outbox delivery failed; eventId=60130cc0-f60c-4c39-88c4-c143a79a0f4b, retryCount=0
 com.lyapunov.chaos.ChaosException: chaos:broker_outage: broker unavailable
 	at com.lyapunov.worker.KafkaEventPublisher.publish(KafkaEventPublisher.java:65)
 	at com.lyapunov.worker.OutboxRelayWorker.runOneCycle(OutboxRelayWorker.java:99)
 	at com.lyapunov.worker.OutboxRelayWorker.run(OutboxRelayWorker.java:140)
 	at com.lyapunov.cli.OutboxRelayWorkerCli.main(OutboxRelayWorkerCli.java:182)
-23:44:49.436 ERROR c.lyapunov.worker.OutboxRelayWorker - Outbox delivery failed; eventId=f9efeefb-4b0f-4dfa-ad03-b6b9920151a1, retryCount=0
+23:51:55.415 ERROR c.lyapunov.worker.OutboxRelayWorker - Outbox delivery failed; eventId=19492734-c087-42aa-af49-f58831ee1827, retryCount=0
 com.lyapunov.chaos.ChaosException: chaos:broker_outage: broker unavailable
 	at com.lyapunov.worker.KafkaEventPublisher.publish(KafkaEventPublisher.java:65)
 	at com.lyapunov.worker.OutboxRelayWorker.runOneCycle(OutboxRelayWorker.java:99)
 	at com.lyapunov.worker.OutboxRelayWorker.run(OutboxRelayWorker.java:140)
 	at com.lyapunov.cli.OutboxRelayWorkerCli.main(OutboxRelayWorkerCli.java:182)
-23:44:49.487 ERROR c.lyapunov.worker.OutboxRelayWorker - Outbox delivery failed; eventId=3340f573-a2a4-4e8f-bcf7-2011ab68cf89, retryCount=1
+23:51:55.530 ERROR c.lyapunov.worker.OutboxRelayWorker - Outbox delivery failed; eventId=74c12761-0404-4c02-af6c-c5989b51b58c, retryCount=1
 com.lyapunov.chaos.ChaosException: chaos:broker_outage: broker unavailable
 	at com.lyapunov.worker.KafkaEventPublisher.publish(KafkaEventPublisher.java:65)
 	at com.lyapunov.worker.OutboxRelayWorker.runOneCycle(OutboxRelayWorker.java:99)
 	at com.lyapunov.worker.OutboxRelayWorker.run(OutboxRelayWorker.java:140)
 	at com.lyapunov.cli.OutboxRelayWorkerCli.main(OutboxRelayWorkerCli.java:182)
-23:44:49.585 ERROR c.lyapunov.worker.OutboxRelayWorker - Outbox delivery failed; eventId=42760723-357d-44c5-b585-49345a49b385, retryCount=1
+23:51:55.557 ERROR c.lyapunov.worker.OutboxRelayWorker - Outbox delivery failed; eventId=60130cc0-f60c-4c39-88c4-c143a79a0f4b, retryCount=1
 com.lyapunov.chaos.ChaosException: chaos:broker_outage: broker unavailable
 	at com.lyapunov.worker.KafkaEventPublisher.publish(KafkaEventPublisher.java:65)
 	at com.lyapunov.worker.OutboxRelayWorker.runOneCycle(OutboxRelayWorker.java:99)
 	at com.lyapunov.worker.OutboxRelayWorker.run(OutboxRelayWorker.java:140)
 	at com.lyapunov.cli.OutboxRelayWorkerCli.main(OutboxRelayWorkerCli.java:182)
-23:44:49.656 ERROR c.lyapunov.worker.OutboxRelayWorker - Outbox delivery failed; eventId=f9efeefb-4b0f-4dfa-ad03-b6b9920151a1, retryCount=1
+23:51:55.599 ERROR c.lyapunov.worker.OutboxRelayWorker - Outbox delivery failed; eventId=19492734-c087-42aa-af49-f58831ee1827, retryCount=1
 com.lyapunov.chaos.ChaosException: chaos:broker_outage: broker unavailable
 	at com.lyapunov.worker.KafkaEventPublisher.publish(KafkaEventPublisher.java:65)
 	at com.lyapunov.worker.OutboxRelayWorker.runOneCycle(OutboxRelayWorker.java:99)
 	at com.lyapunov.worker.OutboxRelayWorker.run(OutboxRelayWorker.java:140)
 	at com.lyapunov.cli.OutboxRelayWorkerCli.main(OutboxRelayWorkerCli.java:182)
-23:44:49.764 ERROR c.lyapunov.worker.OutboxRelayWorker - Outbox delivery failed; eventId=3340f573-a2a4-4e8f-bcf7-2011ab68cf89, retryCount=2
+23:51:55.762 ERROR c.lyapunov.worker.OutboxRelayWorker - Outbox delivery failed; eventId=74c12761-0404-4c02-af6c-c5989b51b58c, retryCount=2
 com.lyapunov.chaos.ChaosException: chaos:broker_outage: broker unavailable
 	at com.lyapunov.worker.KafkaEventPublisher.publish(KafkaEventPublisher.java:65)
 	at com.lyapunov.worker.OutboxRelayWorker.runOneCycle(OutboxRelayWorker.java:99)
 	at com.lyapunov.worker.OutboxRelayWorker.run(OutboxRelayWorker.java:140)
 	at com.lyapunov.cli.OutboxRelayWorkerCli.main(OutboxRelayWorkerCli.java:182)
-23:44:49.859 ERROR c.lyapunov.worker.OutboxRelayWorker - Outbox delivery failed; eventId=42760723-357d-44c5-b585-49345a49b385, retryCount=2
+23:51:55.793 ERROR c.lyapunov.worker.OutboxRelayWorker - Outbox delivery failed; eventId=60130cc0-f60c-4c39-88c4-c143a79a0f4b, retryCount=2
 com.lyapunov.chaos.ChaosException: chaos:broker_outage: broker unavailable
 	at com.lyapunov.worker.KafkaEventPublisher.publish(KafkaEventPublisher.java:65)
 	at com.lyapunov.worker.OutboxRelayWorker.runOneCycle(OutboxRelayWorker.java:99)
 	at com.lyapunov.worker.OutboxRelayWorker.run(OutboxRelayWorker.java:140)
 	at com.lyapunov.cli.OutboxRelayWorkerCli.main(OutboxRelayWorkerCli.java:182)
-23:44:49.926 ERROR c.lyapunov.worker.OutboxRelayWorker - Outbox delivery failed; eventId=f9efeefb-4b0f-4dfa-ad03-b6b9920151a1, retryCount=2
+23:51:55.825 ERROR c.lyapunov.worker.OutboxRelayWorker - Outbox delivery failed; eventId=19492734-c087-42aa-af49-f58831ee1827, retryCount=2
 com.lyapunov.chaos.ChaosException: chaos:broker_outage: broker unavailable
 	at com.lyapunov.worker.KafkaEventPublisher.publish(KafkaEventPublisher.java:65)
 	at com.lyapunov.worker.OutboxRelayWorker.runOneCycle(OutboxRelayWorker.java:99)
 	at com.lyapunov.worker.OutboxRelayWorker.run(OutboxRelayWorker.java:140)
 	at com.lyapunov.cli.OutboxRelayWorkerCli.main(OutboxRelayWorkerCli.java:182)
-23:44:50.197 ERROR c.lyapunov.worker.OutboxRelayWorker - Outbox delivery failed; eventId=3340f573-a2a4-4e8f-bcf7-2011ab68cf89, retryCount=3
+23:51:56.233 ERROR c.lyapunov.worker.OutboxRelayWorker - Outbox delivery failed; eventId=74c12761-0404-4c02-af6c-c5989b51b58c, retryCount=3
 com.lyapunov.chaos.ChaosException: chaos:broker_outage: broker unavailable
 	at com.lyapunov.worker.KafkaEventPublisher.publish(KafkaEventPublisher.java:65)
 	at com.lyapunov.worker.OutboxRelayWorker.runOneCycle(OutboxRelayWorker.java:99)
 	at com.lyapunov.worker.OutboxRelayWorker.run(OutboxRelayWorker.java:140)
 	at com.lyapunov.cli.OutboxRelayWorkerCli.main(OutboxRelayWorkerCli.java:182)
-23:44:50.306 ERROR c.lyapunov.worker.OutboxRelayWorker - Outbox delivery failed; eventId=42760723-357d-44c5-b585-49345a49b385, retryCount=3
+23:51:56.263 ERROR c.lyapunov.worker.OutboxRelayWorker - Outbox delivery failed; eventId=60130cc0-f60c-4c39-88c4-c143a79a0f4b, retryCount=3
 com.lyapunov.chaos.ChaosException: chaos:broker_outage: broker unavailable
 	at com.lyapunov.worker.KafkaEventPublisher.publish(KafkaEventPublisher.java:65)
 	at com.lyapunov.worker.OutboxRelayWorker.runOneCycle(OutboxRelayWorker.java:99)
 	at com.lyapunov.worker.OutboxRelayWorker.run(OutboxRelayWorker.java:140)
 	at com.lyapunov.cli.OutboxRelayWorkerCli.main(OutboxRelayWorkerCli.java:182)
-23:44:51.407 WARN  c.lyapunov.chaos.ChaosControlService - Chaos fault armed from database: fault=worker_crash expiresAt=2026-12-21T18:14:55.257972Z requestedBy=reliability-evidence-cli
+23:51:56.306 ERROR c.lyapunov.worker.OutboxRelayWorker - Outbox delivery failed; eventId=19492734-c087-42aa-af49-f58831ee1827, retryCount=3
+com.lyapunov.chaos.ChaosException: chaos:broker_outage: broker unavailable
+	at com.lyapunov.worker.KafkaEventPublisher.publish(KafkaEventPublisher.java:65)
+	at com.lyapunov.worker.OutboxRelayWorker.runOneCycle(OutboxRelayWorker.java:99)
+	at com.lyapunov.worker.OutboxRelayWorker.run(OutboxRelayWorker.java:140)
+	at com.lyapunov.cli.OutboxRelayWorkerCli.main(OutboxRelayWorkerCli.java:182)
+23:51:57.367 WARN  c.lyapunov.chaos.ChaosControlService - Chaos fault armed from database: fault=worker_crash expiresAt=2026-12-22T18:22:01.206565Z requestedBy=reliability-evidence-cli
 Chaos worker crash injected; exiting with 70
 Relay worker stopped.
 ========================================
 LYAPUNOV OUTBOX RELAY WORKER
 ========================================
 Worker ID: lyapunov-evidence-worker
-Instance ID: 7016eae4-3c4e-4de3-91ea-2adc725a3623
+Instance ID: 8fed217c-b2b5-4528-829e-df2d66ffaa79
 Database: jdbc:postgresql://localhost:5432/lyapunov
 Kafka: localhost:9092
-Topic: lyapunov-evidence-f8643f98-8dbd-442b-835f-2532b55a53b2
+Topic: lyapunov-evidence-537784cc-0e69-493b-8939-307336515e9c
 Batch size: 50
 Max retries: 8
 ========================================
-23:44:54.387 INFO  com.lyapunov.schema.SchemaBootstrap - LYAPUNOV schema verified/applied from /db/init.sql
+23:52:01.241 INFO  com.lyapunov.schema.SchemaBootstrap - LYAPUNOV schema verified/applied from /db/init.sql
 Relay worker started. Press Ctrl+C to stop.

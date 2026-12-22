@@ -1,6 +1,6 @@
 # Reliability evidence and fault injection
 
-LYAPUNOV has three distinct verification modes. They answer different questions and must not be confused.
+LYAPUNOV has three distinct verification modes plus a publish-window evidence harness. They answer different questions and must not be confused.
 
 | Mode | Entry point | What it proves |
 | --- | --- | --- |
@@ -49,7 +49,7 @@ $env:KAFKA_BOOTSTRAP_SERVERS = 'localhost:9092'
 ## Run the evidence harness
 
 ```bash
-java -cp target/lyapunov-0.1.0-SNAPSHOT-all.jar \
+java -cp target/lyapunov-0.1.0-all.jar \
   com.lyapunov.evidence.ReliabilityEvidenceCli \
   --report-dir reports/evidence
 ```
@@ -59,7 +59,7 @@ Useful options:
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--events N` | `6` | Baseline events before any fault |
-| `--failure-events N` | `3` | Events published during a broker outage |
+| `--failure-events N` | `3` | Events published during an application-level broker-failure simulation |
 | `--restart-events N` | `3` | Events queued while the worker process is down |
 | `--fault-duration-ms N` | `4000` | Bounded lifetime of each injected fault |
 | `--timeout-seconds N` | `60` | Per-phase verification timeout |
@@ -74,7 +74,7 @@ Exit codes: `0` means every step passed, `1` means a verification step failed, `
 ### Run the publish-window crash experiment
 
 ```bash
-java -cp target/lyapunov-0.1.0-SNAPSHOT-all.jar \
+java -cp target/lyapunov-0.1.0-all.jar \
   com.lyapunov.evidence.PublishWindowEvidenceCli \
   --report-dir reports/evidence
 ```
@@ -93,8 +93,8 @@ CI runs this harness and the general recovery harness on Java 21, asserts both J
 
 1. **worker_start** — the real `OutboxRelayWorkerCli` process becomes `RUNNING` in `worker_heartbeats`.
 2. **baseline_delivery** — events are `PUBLISHED` in PostgreSQL and observed in Kafka before faults.
-3. **fault_armed_broker_outage** — a bounded `BROKER_OUTAGE` command is written to `chaos_commands`.
-4. **fault_injected** — the worker records real `ChaosException` failure fingerprints and increments `retry_count`.
+3. **fault_armed_broker_outage** — a bounded `BROKER_OUTAGE` application-level fault command is written to `chaos_commands`.
+4. **fault_injected** — the publisher hook throws before `producer.send`, producing `ChaosException` failure fingerprints and persisted `retry_count` increments.
 5. **fault_recovery** — after the fault expires, the same events are published and observed in Kafka.
 6. **fault_armed_worker_crash** — a bounded `WORKER_CRASH` command is armed.
 7. **process_crash** — the OS process exits with code `70` and the heartbeat is marked `STOPPED`.
@@ -103,6 +103,10 @@ CI runs this harness and the general recovery harness on Java 21, asserts both J
 10. **end_to_end_reliability** — a fresh Kafka consumer group observes one copy of every expected event in order during this run. This is evidence for the run, not a general exactly-once Kafka guarantee; the delivery model remains at-least-once with transactional inbox deduplication.
 
 The harness clears all chaos commands in a `finally` block so a failed run cannot leave a fault armed.
+
+### Injected faults vs real infrastructure outages
+
+`BROKER_OUTAGE`, `DATABASE_OUTAGE`, `SLOW_PUBLISH`, `POST_PUBLISH_CRASH`, `WORKER_CRASH`, `CONSUMER_STALL` and `DUPLICATE_DELIVERY` are **application-level fault injections** driven by the PostgreSQL `chaos_commands` control channel. They exercise LYAPUNOV's real retry, dead-letter, crash and inbox-deduplication code paths, but they do **not** stop the Kafka broker, isolate the network, or fail the PostgreSQL server. `BROKER_OUTAGE` throws in `KafkaEventPublisher` before `producer.send`; `BrokerOutageFaultIsApplicationLevelTest` verifies that an independent producer can still publish to the same running broker while that fault is armed. A real broker or network outage requires stopping or isolating infrastructure in a separate experiment.
 
 ---
 
@@ -127,9 +131,9 @@ See [LOAD_TESTING_AND_FAILURE_INJECTION.md](LOAD_TESTING_AND_FAILURE_INJECTION.m
 Faults can also be injected manually into running Compose services. The command channel is PostgreSQL, so it reaches processes other than the CLI itself:
 
 ```bash
-java -cp target/lyapunov-0.1.0-SNAPSHOT-all.jar com.lyapunov.chaos.ChaosCli status
-java -cp target/lyapunov-0.1.0-SNAPSHOT-all.jar com.lyapunov.chaos.ChaosCli arm BROKER_OUTAGE 5000 --by operator
-java -cp target/lyapunov-0.1.0-SNAPSHOT-all.jar com.lyapunov.chaos.ChaosCli clear
+java -cp target/lyapunov-0.1.0-all.jar com.lyapunov.chaos.ChaosCli status
+java -cp target/lyapunov-0.1.0-all.jar com.lyapunov.chaos.ChaosCli arm BROKER_OUTAGE 5000 --by operator
+java -cp target/lyapunov-0.1.0-all.jar com.lyapunov.chaos.ChaosCli clear
 ```
 
 Or through the unified launcher:
@@ -144,7 +148,7 @@ Available faults:
 
 | Fault | Effect | Wired into |
 | --- | --- | --- |
-| `BROKER_OUTAGE` | Publishing throws `ChaosException` | `KafkaEventPublisher` |
+| `BROKER_OUTAGE` | Publishing throws `ChaosException` before `producer.send` (application-level simulation; broker stays up) | `KafkaEventPublisher` |
 | `DATABASE_OUTAGE` | Outbox writes throw `ChaosException` | `JdbcOutboxStore` |
 | `SLOW_PUBLISH` | Publishing sleeps before success | `KafkaEventPublisher` |
 | `POST_PUBLISH_CRASH` | Kafka acknowledges, then the relay exits `70` before the outbox is marked `PUBLISHED` | `KafkaEventPublisher`, `OutboxRelayWorkerCli` |

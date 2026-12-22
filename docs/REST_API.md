@@ -32,6 +32,8 @@ Content-Type: application/json
 Example request:
 {"aggregateType":"ORDER","aggregateId":"order-1001","eventType":"ORDER_CREATED","payload":{"orderId":"order-1001","amount":1250}}
 
+**Integration boundary:** this endpoint inserts only into LYAPUNOV's `outbox_events` table in its own transaction. It is for local demos and fault experiments, not for atomically saving business data in a separate application database. To write your business row and an outbox row in the same transaction, see [INTEGRATING_YOUR_APPLICATION.md](INTEGRATING_YOUR_APPLICATION.md).
+
 ### Dead-letter events
 GET /api/v1/events/dead
 

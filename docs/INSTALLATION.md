@@ -8,6 +8,8 @@ LYAPUNOV supports three installation paths:
 
 All paths require **Java 21** for the CLI tools. Docker Compose also requires Docker Desktop or Docker Engine with the Compose plugin.
 
+> **Local demo only:** the Compose stack uses development credentials, unauthenticated HTTP APIs and plaintext single-node Kafka, with host ports bound to `127.0.0.1`. Production deployment needs authentication/authorization, secret handling, TLS/SASL, replicated infrastructure and operational procedures. See [INFRASTRUCTURE.md](INFRASTRUCTURE.md#localdemo-only-deployment-boundary).
+
 ---
 
 ## 1. Docker Compose (recommended for the full stack)
@@ -110,8 +112,8 @@ lyapunov-<version>/
 ### Linux, macOS and WSL
 
 ```bash
-tar -xzf lyapunov-0.1.0-SNAPSHOT-bin.tar.gz
-cd lyapunov-0.1.0-SNAPSHOT
+tar -xzf lyapunov-0.1.0-bin.tar.gz
+cd lyapunov-0.1.0
 ./bin/lyapunov --version
 ```
 
@@ -125,8 +127,8 @@ lyapunov --version
 ### Windows (PowerShell)
 
 ```powershell
-Expand-Archive .\lyapunov-0.1.0-SNAPSHOT-bin.zip -DestinationPath .
-cd .\lyapunov-0.1.0-SNAPSHOT
+Expand-Archive .\lyapunov-0.1.0-bin.zip -DestinationPath .
+cd .\lyapunov-0.1.0
 .\bin\lyapunov.cmd --version
 ```
 
@@ -157,4 +159,4 @@ The CLI talks to the Reliability API unless a command uses the database directly
 | `LYAPUNOV_KAFKA_TOPIC` | `lyapunov.events` | worker, consumer, evidence |
 | `LYAPUNOV_CLASSPATH` | detected from `target/` | evidence harness subprocesses |
 
-See [RELEASE_AND_PACKAGING.md](RELEASE_AND_PACKAGING.md) for artifact verification and [RELIABILITY_EVIDENCE.md](RELIABILITY_EVIDENCE.md) for fault injection and evidence runs.
+See [INTEGRATING_YOUR_APPLICATION.md](INTEGRATING_YOUR_APPLICATION.md) for the single-transaction application example, [RELEASE_AND_PACKAGING.md](RELEASE_AND_PACKAGING.md) for artifact verification, and [RELIABILITY_EVIDENCE.md](RELIABILITY_EVIDENCE.md) for fault injection and evidence runs.
