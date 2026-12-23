@@ -92,7 +92,14 @@ class ReliabilityMetricsRepositoryTest {
             statement.executeUpdate("""
                     INSERT INTO consumer_dead_letters
                         (consumer_name, topic, partition_id, message_offset, error_type)
-                    VALUES ('c1', 'lyapunov.events', 0, 1, 'Poison')
+                    VALUES
+                        ('c1', 'lyapunov.events', 0, 1, 'Poison'),
+                        ('c1', 'lyapunov.events', 0, 2, 'Resolved')
+                    """);
+            statement.executeUpdate("""
+                    UPDATE consumer_dead_letters
+                    SET status = 'SKIPPED'
+                    WHERE message_offset = 2
                     """);
         }
     }

@@ -58,7 +58,8 @@ public final class ReliabilityMetricsRepository {
                     ) AS expired_claims,
                     (SELECT COALESCE(MAX(retry_count), 0)
                        FROM outbox_events) AS max_retry_count,
-                    (SELECT COUNT(*) FROM consumer_dead_letters) AS consumer_dlq,
+                    (SELECT COUNT(*) FROM consumer_dead_letters
+                      WHERE status = 'OPEN') AS consumer_dlq,
                     (SELECT COUNT(*) FROM consumer_inbox
                       WHERE processed_at IS NULL) AS consumer_inbox_unprocessed,
                     (SELECT COALESCE(EXTRACT(EPOCH FROM

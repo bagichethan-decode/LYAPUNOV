@@ -59,12 +59,21 @@ rolled back, the consumer seeks back, and the cycle raises the failure. Once the
 budget is exhausted, the dead-letter row remains as the terminal record, the
 offset is committed, and the partition continues with the next record.
 
+`JdbcInboxProcessor` also captures UTF-8 Kafka headers in
+`consumer_dead_letters.record_headers` and resets `status` to `OPEN` (clearing
+resolution fields) if a dead letter is redelivered and fails again. Operators
+can inspect, replay, or skip `OPEN` rows with `ConsumerDeadLetterCli`; see
+[docs/DEAD_LETTER_OPERATIONS.md](DEAD_LETTER_OPERATIONS.md). Replay republishes
+to Kafka with the original headers, so the transactional inbox absorbs duplicate
+deliveries; skip records an audit decision without publishing.
+
 ## Schema
 
 `docker/init.sql` is the single source of truth and includes `consumer_inbox`,
 `consumer_dead_letters` and `consumer_processed_events`. `KafkaInboxConsumerCli`
 applies it idempotently at startup via `SchemaBootstrap`. The matching migration
-files are `V007__consumer_inbox.sql` and `V008__consumer_dead_letters.sql`.
+files are `V007__consumer_inbox.sql`, `V008__consumer_dead_letters.sql` and
+`V009__consumer_dead_letter_operations.sql`.
 
 `consumer_processed_events` is created by `docker/init.sql` /
 `SchemaBootstrap` (there is no separate versioned migration for it yet).

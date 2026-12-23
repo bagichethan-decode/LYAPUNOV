@@ -7,51 +7,50 @@ LYAPUNOV has two dead-letter stores:
 2. **Consumer dead letters** (`consumer_dead_letters`): Kafka records whose
    metadata is permanently invalid or whose business processing failed
    `LYAPUNOV_CONSUMER_MAX_BUSINESS_ATTEMPTS` times. The table records
-   `consumer_name`, `topic`, `partition_id`, `message_offset`, `attempts`,
-   `error_type`, `error_message`, and timestamps. The consumer service handles
-   these automatically; there is no operator CLI to replay them yet.
+   `consumer_name`, `topic`, `partition_id`, `message_offset`, `record_key`,
+   `record_value`, `record_headers`, `attempts`, `error_type`, `error_message`,
+   `status` (`OPEN`, `REPLAYED`, `SKIPPED`), and resolution/timestamp fields.
 
-The rest of this document covers operator actions for outbox dead events.
-
-LYAPUNOV stores terminal delivery failures in `outbox_events` with status `DEAD`.
-Legacy rows with status `FAILED` are also visible to the operator listing command.
+Each store has an operator CLI. Neither CLI is exposed over HTTP; both require
+direct database access and (for consumer replay) Kafka access.
 
 ## Configure database access
 
-Set these environment variables in the same PowerShell session used to run Maven:
+Set these environment variables in the same PowerShell session used to run Java:
 
 ```powershell
 $env:LYAPUNOV_JDBC_URL = "jdbc:postgresql://localhost:5432/lyapunov"
 $env:LYAPUNOV_DB_USER = "postgres"
 $env:LYAPUNOV_DB_PASSWORD = "your-local-password"
+$env:KAFKA_BOOTSTRAP_SERVERS = "localhost:9092"
 ```
 
 Use the credentials configured in your local Docker Compose environment. Do not commit credentials.
 
-## Build
+## Build and prepare the classpath
 
 ```powershell
 .\mvnw.cmd -B -ntp clean verify
-```
-
-## Run the CLI
-
-The CLI is a Java main class. Run it with the project's compiled classes and Maven dependency classpath.
-
-```powershell
 .\mvnw.cmd -q dependency:build-classpath "-Dmdep.outputFile=target\classpath.txt"
 $classpath = "target\classes;" + (Get-Content target\classpath.txt -Raw)
-java -cp $classpath com.lyapunov.cli.DeadLetterQueueCli list
 ```
+
+You can also run either CLI from a shaded release JAR with `java -cp lyapunov-0.1.0-all.jar <main-class> ...`.
+
+---
+
+## Outbox dead events (`DeadLetterQueueCli`)
+
+LYAPUNOV stores terminal delivery failures in `outbox_events` with status `DEAD`.
+Legacy rows with status `FAILED` are also visible to the operator listing command.
 
 List supports a page size from 1 to 500 and a zero-based offset:
 
 ```powershell
+java -cp $classpath com.lyapunov.cli.DeadLetterQueueCli list
 java -cp $classpath com.lyapunov.cli.DeadLetterQueueCli list 25 0
 java -cp $classpath com.lyapunov.cli.DeadLetterQueueCli list 25 25
 ```
-
-## Resolve a terminal event
 
 Copy an event UUID from the list output. Record a meaningful operator ID and reason:
 
@@ -67,9 +66,58 @@ java -cp $classpath com.lyapunov.cli.DeadLetterQueueCli skip "<event-uuid>" "ope
 
 Retry resets the retry counter and requeues the event. Skip marks the event `SKIPPED`, allowing later sequence numbers for that aggregate to proceed. Both actions are transactional and recorded in `event_history`.
 
-## Operational cautions
+Operational cautions:
 
 - Inspect the event and its downstream failure before retrying.
 - Use `skip` only after an explicit business/operator decision; it changes aggregate progression.
 - The CLI does not delete events or event history.
 - Delivery remains at-least-once. A successful retry can still be observed more than once downstream; consumers should be idempotent.
+
+---
+
+## Consumer dead letters (`ConsumerDeadLetterCli`)
+
+`ConsumerDeadLetterCli` prints JSON so operators can inspect, replay, or skip
+consumer dead letters. Only `OPEN` rows can be replayed or skipped; every
+resolution records `status`, `resolution_operator`, `resolution_reason`, and
+`resolved_at`, so a row is never silently lost or resolved twice.
+
+Inspect newest first, optionally filtered by status, or show a single row:
+
+```powershell
+java -cp $classpath com.lyapunov.cli.ConsumerDeadLetterCli list --status OPEN --limit 50
+java -cp $classpath com.lyapunov.cli.ConsumerDeadLetterCli show <dead-letter-id>
+```
+
+Replay republishes the original `record_key`, `record_value`, and UTF-8
+`record_headers` to the original `topic`/`partition`, then marks the row
+`REPLAYED`. Valid `lyapunov-event-id` and `lyapunov-event-type` headers are
+required, because the transactional inbox uses them to deduplicate the replay:
+
+```powershell
+java -cp $classpath com.lyapunov.cli.ConsumerDeadLetterCli replay <dead-letter-id> --operator "operator-1" --reason "Fixed downstream bug"
+```
+
+If publishing fails, the row stays `OPEN` for another attempt. Replay is
+at-least-once: already-processed events are absorbed by the consumer inbox,
+while genuinely new events are processed once.
+
+Skip marks an `OPEN` row `SKIPPED` without publishing to Kafka. Use it for
+permanently invalid records (for example, headers that cannot be replayed) or
+after an explicit business decision to discard the event:
+
+```powershell
+java -cp $classpath com.lyapunov.cli.ConsumerDeadLetterCli skip <dead-letter-id> --operator "operator-1" --reason "Approved by incident review"
+```
+
+Operational cautions:
+
+- A freshly dead-lettered Kafka record is `OPEN`. If the same record is later
+  redelivered by Kafka and fails again, `JdbcInboxProcessor` increments
+  `attempts` and resets `status` to `OPEN` with cleared resolution fields.
+- Resolved rows still count in `consumer_dead_letters` history. Prometheus
+  `lyapunov_consumer_dead_letters_total` and reliability snapshots count only
+  `OPEN` rows, so resolving a dead letter clears the outstanding DLQ signal.
+- Skip is a status decision only. The consumer normally committed the Kafka
+  offset when it created the dead letter, so the original record remains in
+  the topic only until Kafka retention expires.

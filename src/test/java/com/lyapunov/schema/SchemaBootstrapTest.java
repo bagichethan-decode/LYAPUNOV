@@ -72,13 +72,18 @@ class SchemaBootstrapTest {
                 SELECT COUNT(*)
                 FROM information_schema.columns
                 WHERE table_name = 'consumer_dead_letters'
-                  AND column_name IN ('attempts', 'last_attempt_at')
+                  AND column_name IN (
+                      'attempts', 'last_attempt_at', 'record_headers',
+                      'status', 'resolution_operator', 'resolution_reason',
+                      'resolved_at'
+                  )
                 """)) {
                 assertTrue(result.next());
                 assertEquals(
-                    2,
+                    7,
                     result.getInt(1),
-                    "consumer_dead_letters must track durable attempts"
+                    "consumer_dead_letters must track durable attempts "
+                        + "and operator resolution"
                 );
             }
         }

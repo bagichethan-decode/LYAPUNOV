@@ -124,11 +124,37 @@ ALTER TABLE consumer_dead_letters
 ALTER TABLE consumer_dead_letters
     ADD COLUMN IF NOT EXISTS last_attempt_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP;
 
+-- Operator resolution fields (mirrors V009__consumer_dead_letter_operations.sql).
+-- record_headers preserves Kafka headers for replay; status/resolution_* record
+-- the operator decision so a dead letter is never silently lost or replayed twice.
+ALTER TABLE consumer_dead_letters
+    ADD COLUMN IF NOT EXISTS record_headers JSONB;
+ALTER TABLE consumer_dead_letters
+    ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'OPEN';
+ALTER TABLE consumer_dead_letters
+    ADD COLUMN IF NOT EXISTS resolution_operator VARCHAR(200);
+ALTER TABLE consumer_dead_letters
+    ADD COLUMN IF NOT EXISTS resolution_reason TEXT;
+ALTER TABLE consumer_dead_letters
+    ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMPTZ;
+
+DO $$
+BEGIN
+    ALTER TABLE consumer_dead_letters
+        ADD CONSTRAINT ck_consumer_dead_letters_status
+        CHECK (status IN ('OPEN', 'REPLAYED', 'SKIPPED'));
+EXCEPTION WHEN duplicate_object THEN
+    NULL;
+END $$;
+
 CREATE INDEX IF NOT EXISTS idx_consumer_dead_letters_created_at
     ON consumer_dead_letters (created_at DESC);
 
 CREATE INDEX IF NOT EXISTS idx_consumer_dead_letters_consumer
     ON consumer_dead_letters (consumer_name, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_consumer_dead_letters_status
+    ON consumer_dead_letters (status, created_at DESC);
 
 -- Projection written inside the same transaction as the consumer inbox row.
 CREATE TABLE IF NOT EXISTS consumer_processed_events (

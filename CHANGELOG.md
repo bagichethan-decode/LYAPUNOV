@@ -4,6 +4,10 @@ All notable changes to LYAPUNOV are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Operator CLI `com.lyapunov.cli.ConsumerDeadLetterCli` (`list`, `show`, `replay`, `skip`) for consumer dead letters, with audit fields (`status`, `resolution_operator`, `resolution_reason`, `resolved_at`) and preserved UTF-8 Kafka headers (`record_headers`) in `consumer_dead_letters`. Resolved rows remain in history while reliability metrics count only `OPEN` dead letters. See `docs/DEAD_LETTER_OPERATIONS.md`.
+
 ### Fixed
 
 - Separated Kafka offset-commit failures from business-processing failures in `KafkaInboxConsumer.processAvailable()`. Commit errors now rewind for redelivery without recording a failed business attempt or dead-lettering inbox work that already committed. Added regression tests asserting no false `consumer_dead_letters` row after single and repeated commit failures, and that commit failures do not consume the business retry budget.

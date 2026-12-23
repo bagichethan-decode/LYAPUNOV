@@ -1,7 +1,10 @@
 package com.lyapunov.inbox;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.common.header.Header;
 import javax.sql.DataSource;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -28,25 +31,32 @@ public final class JdbcInboxProcessor {
                 message_offset,
                 record_key,
                 record_value,
+                record_headers,
                 error_type,
                 error_message,
                 attempts,
                 created_at,
                 last_attempt_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+            VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
             ON CONFLICT (
                 consumer_name,
                 topic,
                 partition_id,
                 message_offset
             ) DO UPDATE SET
+                record_headers = EXCLUDED.record_headers,
                 error_type = EXCLUDED.error_type,
                 error_message = EXCLUDED.error_message,
+                status = 'OPEN',
+                resolution_operator = NULL,
+                resolution_reason = NULL,
+                resolved_at = NULL,
                 attempts = consumer_dead_letters.attempts + 1,
                 last_attempt_at = CURRENT_TIMESTAMP
             RETURNING attempts
             """;
+    private static final ObjectMapper JSON = new ObjectMapper();
     private final DataSource dataSource;
 
     public JdbcInboxProcessor(DataSource dataSource) {
@@ -161,8 +171,9 @@ public final class JdbcInboxProcessor {
             statement.setLong(4, record.offset());
             statement.setString(5, record.key());
             statement.setString(6, record.value());
-            statement.setString(7, failure.getClass().getName());
-            statement.setString(8, failure.getMessage());
+            statement.setString(7, serializeHeaders(record));
+            statement.setString(8, failure.getClass().getName());
+            statement.setString(9, failure.getMessage());
 
             try (ResultSet result = statement.executeQuery()) {
                 if (!result.next()) {
@@ -171,6 +182,20 @@ public final class JdbcInboxProcessor {
                 return result.getInt(1);
             }
         }
+    }
+
+    /** Preserves Kafka headers (UTF-8 text) so an operator can replay the record faithfully. */
+    private static String serializeHeaders(ConsumerRecord<String, String> record) {
+        var headers = JSON.createObjectNode();
+        for (Header header : record.headers()) {
+            if (header.value() != null) {
+                headers.put(
+                    header.key(),
+                    new String(header.value(), StandardCharsets.UTF_8)
+                );
+            }
+        }
+        return headers.toString();
     }
 }
 

@@ -338,6 +338,6 @@ LYAPUNOV/
 - `ExperimentRunner` is an in-memory simulation and the live verifier checks an observable snapshot. Real faults are injected by `ReliabilityEvidenceCli` / `lyapunov chaos`, not by those two tools.
 - The live verifier compares every `outbox_events` row with what is currently retained in Kafka. Events older than Kafka's retention window (7 days by default) or events whose Kafka volume was reset are reported as missing even though the outbox still records them as `PUBLISHED`. Run it against a freshly started stack, or compare a bounded window, when old history exists.
 - `InboxLoadBenchmark` measures database inbox operations only, not end-to-end pipeline throughput. Real-process evidence is measured separately by `ReliabilityEvidenceCli`.
-- There is no operator CLI for replaying `consumer_dead_letters`; they are inspected directly in PostgreSQL.
+- Operator tooling for `consumer_dead_letters` is a local CLI (`ConsumerDeadLetterCli`), not an authenticated HTTP API; see [docs/DEAD_LETTER_OPERATIONS.md](docs/DEAD_LETTER_OPERATIONS.md).
 - Chaos faults are bounded operational tests for local/staging environments. Do not arm `WORKER_CRASH` or `CONSUMER_STALL` against production services.
 - The project version is `0.1.0`; tagged releases are handled by [.github/workflows/release.yml](.github/workflows/release.yml).
