@@ -27,7 +27,10 @@ Kafka (lyapunov.events) -> KafkaInboxConsumer -> JdbcInboxProcessor (consumer_in
 - `JdbcKafkaInboxWork` writes the `consumer_processed_events` projection on the
   inbox transaction connection, so the inbox row and projection commit or roll
   back together.
-- Kafka offsets are committed only after the inbox transaction commits.
+- Kafka offsets are committed only after the inbox transaction commits. If
+  `commitSync` fails, the consumer rewinds the uncommitted records and retries
+  redelivery without incrementing `consumer_dead_letters.attempts`; already
+  committed inbox work is deduplicated rather than falsely dead-lettered.
 
 Configuration (all optional except the database variables):
 

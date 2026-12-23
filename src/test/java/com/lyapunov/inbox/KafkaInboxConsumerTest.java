@@ -4,6 +4,7 @@ import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.lang.reflect.InvocationTargetException;
 import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
@@ -815,8 +816,136 @@ class KafkaInboxConsumerTest {
                 inboxCount(consumerName, eventId),
                 "Redelivery must not create another inbox entry"
             );
+
+            assertEquals(
+                0,
+                deadLetterCount(consumerName, topic, 0, 0L),
+                "Offset commit failure must not record a false consumer dead letter"
+            );
         }
     }
+
+    @Test
+    void repeatedOffsetCommitFailuresDoNotConsumeBusinessFailureBudgetOrDeadLetter()
+        throws Exception {
+
+        String topic = "lyapunov-repeated-commit-" + UUID.randomUUID();
+        String consumerName = "commit-budget-" + UUID.randomUUID();
+        TopicPartition partition = new TopicPartition(topic, 0);
+        UUID eventId = UUID.randomUUID();
+        int maxBusinessAttempts = 2;
+        int commitFailures = maxBusinessAttempts + 3;
+
+        MockConsumer<String, String> delegate =
+            new MockConsumer<>(OffsetResetStrategy.EARLIEST);
+        delegate.updateBeginningOffsets(Map.of(partition, 0L));
+
+        AtomicInteger failedCommits = new AtomicInteger();
+        AtomicInteger businessWorkCalls = new AtomicInteger();
+        AtomicBoolean failBusinessWork = new AtomicBoolean(false);
+
+        @SuppressWarnings("unchecked")
+        Consumer<String, String> failingConsumer =
+            (Consumer<String, String>) Proxy.newProxyInstance(
+                Consumer.class.getClassLoader(),
+                new Class<?>[] { Consumer.class },
+                (proxy, method, args) -> {
+
+                    if ("commitSync".equals(method.getName())
+                        && failedCommits.get() < commitFailures) {
+
+                        failedCommits.incrementAndGet();
+                        throw new KafkaException(
+                            "Simulated Kafka offset commit failure"
+                        );
+                    }
+
+                    try {
+                        return method.invoke(delegate, args);
+                    } catch (InvocationTargetException failure) {
+                        throw failure.getCause();
+                    }
+                }
+            );
+
+        try (KafkaInboxConsumer consumer = new KafkaInboxConsumer(
+            failingConsumer,
+            topic,
+            consumerName,
+            processor,
+            (connection, record) -> {
+                if (failBusinessWork.get()) {
+                    throw new SQLException("real business failure");
+                }
+                businessWorkCalls.incrementAndGet();
+                insertEffect(connection, consumerName, eventId);
+            },
+            maxBusinessAttempts
+        )) {
+
+            delegate.rebalance(List.of(partition));
+
+            for (int attempt = 1; attempt <= commitFailures; attempt++) {
+                delegate.addRecord(recordWithHeaders(topic, 0L, eventId));
+
+                KafkaException failure = assertThrows(
+                    KafkaException.class,
+                    () -> consumer.processAvailable(Duration.ZERO),
+                    "Commit failure " + attempt + " must surface as a commit error"
+                );
+
+                assertEquals(
+                    "Simulated Kafka offset commit failure",
+                    failure.getMessage()
+                );
+                assertEquals(attempt, failedCommits.get());
+
+                assertEquals(
+                    0,
+                    deadLetterCount(consumerName, topic, 0, 0L),
+                    "Repeated commit failures must never record a false dead letter"
+                );
+                assertEquals(1, effectCount(eventId));
+                assertEquals(1, inboxCount(consumerName, eventId));
+            }
+
+            assertEquals(
+                1,
+                businessWorkCalls.get(),
+                "Inbox deduplication must absorb all redeliveries of committed work"
+            );
+
+            delegate.addRecord(recordWithHeaders(topic, 0L, eventId));
+            assertEquals(1, consumer.processAvailable(Duration.ZERO));
+            assertEquals(1L, delegate.committed(partition).offset());
+            assertEquals(
+                0,
+                deadLetterCount(consumerName, topic, 0, 0L),
+                "Successful commit after retries must leave no dead letter"
+            );
+
+            // A real business failure on a fresh event must start from a
+            // full retry budget, proving commit failures did not consume it.
+            UUID failingEventId = UUID.randomUUID();
+            failBusinessWork.set(true);
+            delegate.addRecord(recordWithHeaders(topic, 1L, failingEventId));
+
+            SQLException businessFailure = assertThrows(
+                SQLException.class,
+                () -> consumer.processAvailable(Duration.ZERO)
+            );
+
+            assertEquals("real business failure", businessFailure.getMessage());
+            assertEquals(
+                1,
+                deadLetterAttempts(consumerName, topic, 0, 1L),
+                "Commit failures must not consume the business failure budget"
+            );
+            assertEquals(0, inboxCount(consumerName, failingEventId));
+            assertEquals(1L, delegate.committed(partition).offset());
+        }
+    }
+
     @Test
     void consumerRestartAfterOffsetCommitFailureDoesNotRepeatBusinessWork()
         throws Exception {
@@ -945,7 +1074,14 @@ class KafkaInboxConsumerTest {
             inboxCount(consumerName, eventId),
             "Expected exactly one inbox record after restart"
         );
+
+        assertEquals(
+            0,
+            deadLetterCount(consumerName, topic, 0, 0L),
+            "Offset commit failure must not record a false consumer dead letter"
+        );
     }
+
     @Test
     void poisonPillIsDeadLetteredAfterBoundedAttemptsAndDoesNotBlockPartition()
         throws Exception {

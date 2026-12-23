@@ -2,6 +2,12 @@
 
 All notable changes to LYAPUNOV are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- Separated Kafka offset-commit failures from business-processing failures in `KafkaInboxConsumer.processAvailable()`. Commit errors now rewind for redelivery without recording a failed business attempt or dead-lettering inbox work that already committed. Added regression tests asserting no false `consumer_dead_letters` row after single and repeated commit failures, and that commit failures do not consume the business retry budget.
+
 ## [0.1.0] - 2026-12-22
 
 First tagged release of the local/demo reliability engineering platform.

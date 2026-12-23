@@ -233,29 +233,27 @@ public final class KafkaInboxConsumer implements AutoCloseable {
                         record,
                         validationFailure
                     );
+                } catch (Exception persistenceFailure) {
+                    persistenceFailure.addSuppressed(validationFailure);
+                    rewindUncommittedRecords(batch, i, persistenceFailure);
+                    throw persistenceFailure;
+                }
 
+                try {
                     consumer.commitSync(
                         Map.of(
                             partition,
                             new OffsetAndMetadata(record.offset() + 1)
                         )
                     );
-
-                    processedCount++;
-                    continue;
-
-                } catch (Exception persistenceFailure) {
-
-                    persistenceFailure.addSuppressed(validationFailure);
-
-                    rewindUncommittedRecords(
-                        batch,
-                        i,
-                        persistenceFailure
-                    );
-
-                    throw persistenceFailure;
+                } catch (RuntimeException commitFailure) {
+                    commitFailure.addSuppressed(validationFailure);
+                    rewindUncommittedRecords(batch, i, commitFailure);
+                    throw commitFailure;
                 }
+
+                processedCount++;
+                continue;
             }
 
             // Business processing failures must remain retryable.
@@ -284,15 +282,6 @@ public final class KafkaInboxConsumer implements AutoCloseable {
                     eventType,
                     connection -> work.execute(connection, record)
                 );
-
-                consumer.commitSync(
-                    Map.of(
-                        partition,
-                        new OffsetAndMetadata(record.offset() + 1)
-                    )
-                );
-
-                processedCount++;
 
             } catch (WakeupException shutdownWakeup) {
                 rewindUncommittedRecords(batch, i, shutdownWakeup);
@@ -350,6 +339,27 @@ public final class KafkaInboxConsumer implements AutoCloseable {
 
                 throw processingFailure;
             }
+
+            // Kafka offset commit failures are not business failures. Rewind
+            // the uncommitted records for redelivery without recording a failed
+            // business attempt or dead-lettering already-committed inbox work.
+            try {
+                consumer.commitSync(
+                    Map.of(
+                        partition,
+                        new OffsetAndMetadata(record.offset() + 1)
+                    )
+                );
+            } catch (WakeupException shutdownWakeup) {
+                rewindUncommittedRecords(batch, i, shutdownWakeup);
+                throw shutdownWakeup;
+
+            } catch (RuntimeException commitFailure) {
+                rewindUncommittedRecords(batch, i, commitFailure);
+                throw commitFailure;
+            }
+
+            processedCount++;
         }
 
         return processedCount;
