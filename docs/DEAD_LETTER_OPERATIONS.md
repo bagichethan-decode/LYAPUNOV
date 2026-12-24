@@ -11,8 +11,7 @@ LYAPUNOV has two dead-letter stores:
    `record_value`, `record_headers`, `attempts`, `error_type`, `error_message`,
    `status` (`OPEN`, `REPLAYED`, `SKIPPED`), and resolution/timestamp fields.
 
-Each store has an operator CLI. Neither CLI is exposed over HTTP; both require
-direct database access and (for consumer replay) Kafka access.
+Outbox dead-event operations remain local CLI tooling requiring direct database access. Consumer dead letters are available both through the authenticated Reliability REST API (and the unified `lyapunov consumer-dead-letters ...` CLI) and through the standalone `ConsumerDeadLetterCli` for local direct database/Kafka access.
 
 ## Configure database access
 
@@ -75,9 +74,34 @@ Operational cautions:
 
 ---
 
-## Consumer dead letters (`ConsumerDeadLetterCli`)
+## Consumer dead letters (unified CLI / REST API / standalone CLI)
 
-`ConsumerDeadLetterCli` prints JSON so operators can inspect, replay, or skip
+The unified CLI routes through the authenticated Reliability API and uses the
+API token subject as `resolution_operator`. It requires the `dlq:operator` scope:
+
+```powershell
+$env:LYAPUNOV_API_TOKEN = "local-demo-token"
+lyapunov consumer-dead-letters list --status OPEN --limit 50
+lyapunov consumer-dead-letters show <dead-letter-id>
+lyapunov consumer-dead-letters replay <dead-letter-id> --reason "Fixed downstream bug"
+lyapunov consumer-dead-letters skip <dead-letter-id> --reason "Approved by incident review"
+```
+
+Equivalent REST calls:
+
+```text
+GET  /api/v1/consumer-dead-letters?status=OPEN&limit=50&offset=0
+GET  /api/v1/consumer-dead-letters/{id}
+POST /api/v1/consumer-dead-letters/{id}/replay   {"reason":"Fixed downstream bug"}
+POST /api/v1/consumer-dead-letters/{id}/skip     {"reason":"Approved by incident review"}
+```
+
+All four routes require `Authorization: Bearer <token>` or `X-API-Key: <token>`
+with `dlq:operator`. Mutations are audited with the authenticated principal;
+`requestedBy`/`operator` fields in request bodies cannot override it.
+
+The standalone `ConsumerDeadLetterCli` below is for local direct database/Kafka
+operation without the REST API. It prints JSON so operators can inspect, replay, or skip
 consumer dead letters. Only `OPEN` rows can be replayed or skipped; every
 resolution records `status`, `resolution_operator`, `resolution_reason`, and
 `resolved_at`, so a row is never silently lost or resolved twice.

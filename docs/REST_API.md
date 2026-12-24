@@ -94,7 +94,30 @@ Optional query parameters: limit and offset.
 ### Workers
 GET /api/v1/workers
 
-Returns worker heartbeat information.
+Returns worker heartbeat information (`workers:read`).
+
+### Consumer dead letters
+Requires `dlq:operator`:
+
+```text
+GET  /api/v1/consumer-dead-letters?status=OPEN&limit=50&offset=0
+GET  /api/v1/consumer-dead-letters/{id}
+POST /api/v1/consumer-dead-letters/{id}/replay   {"reason":"Fixed downstream bug"}
+POST /api/v1/consumer-dead-letters/{id}/skip     {"reason":"Approved by incident review"}
+```
+
+Replay republishes the original Kafka record with its original headers; only `OPEN` rows can be replayed or skipped. Audit fields (`resolution_operator`, `resolution_reason`, `resolved_at`) use the authenticated principal. See [DEAD_LETTER_OPERATIONS.md](DEAD_LETTER_OPERATIONS.md).
+
+### Chaos control
+Requires `chaos:control`:
+
+```text
+GET    /api/v1/chaos?limit=10
+POST   /api/v1/chaos    {"fault":"BROKER_OUTAGE","durationMillis":5000}
+DELETE /api/v1/chaos
+```
+
+Commands are persisted in `chaos_commands` for cross-process synchronization. Fault duration is capped at 3,600,000 ms (1 hour). `requestedBy`, when supplied, must equal the authenticated principal. Faults are application-level hooks, not real infrastructure outages.
 
 ## Reliability guarantees
 

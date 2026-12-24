@@ -43,6 +43,8 @@ public final class ReliabilityApiServer implements AutoCloseable {
     private final WorkerHeartbeatRepository heartbeatRepository;
     private final ApiAuthPolicy auth;
     private final ApiIdempotencyStore idempotencyStore;
+    private final ConsumerDeadLetterApi consumerDeadLetterApi;
+    private final ChaosApi chaosApi;
 
     /**
      * Creates a server with authentication disabled. Only for isolated tests
@@ -63,6 +65,19 @@ public final class ReliabilityApiServer implements AutoCloseable {
         DataSource dataSource,
         ApiAuthPolicy auth
     ) throws IOException {
+        this(host, port, dataSource, auth, null);
+    }
+
+    /** Package-private hook for tests with an ephemeral Kafka broker. */
+    ReliabilityApiServer(
+        String host,
+        int port,
+        DataSource dataSource,
+        ApiAuthPolicy auth,
+        java.util.function.Supplier<
+            org.apache.kafka.clients.producer.Producer<String, String>
+        > dlqProducer
+    ) throws IOException {
 
         if (host == null || host.isBlank()) {
             throw new IllegalArgumentException("Host must not be blank");
@@ -79,6 +94,8 @@ public final class ReliabilityApiServer implements AutoCloseable {
         this.heartbeatRepository = new WorkerHeartbeatRepository(dataSource);
         this.auth = java.util.Objects.requireNonNull(auth, "auth must not be null");
         this.idempotencyStore = new ApiIdempotencyStore(dataSource);
+        this.consumerDeadLetterApi = new ConsumerDeadLetterApi(dataSource, dlqProducer);
+        this.chaosApi = new ChaosApi(dataSource);
 
         this.server = HttpServer.create(
             new InetSocketAddress(host, port), 64
@@ -119,6 +136,21 @@ public final class ReliabilityApiServer implements AutoCloseable {
                 handleWorkers(exchange);
                 return;
             }
+            if ("/api/v1/chaos".equals(path)) {
+                ApiPrincipal principal = auth.authorize(
+                    exchange, ApiAuthPolicy.CHAOS_CONTROL
+                );
+                chaosApi.handle(exchange, path, principal);
+                return;
+            }
+            if (path.equals("/api/v1/consumer-dead-letters")
+                || path.startsWith("/api/v1/consumer-dead-letters/")) {
+                ApiPrincipal principal = auth.authorize(
+                    exchange, ApiAuthPolicy.DLQ_OPERATOR
+                );
+                consumerDeadLetterApi.handle(exchange, path, principal);
+                return;
+            }
 
             sendError(exchange, 404, "NOT_FOUND",
                 "The requested endpoint does not exist");
@@ -134,6 +166,8 @@ public final class ReliabilityApiServer implements AutoCloseable {
             sendMethodNotAllowed(exchange, notAllowed.allowed());
         } catch (ApiIdempotencyStore.IdempotencyConflictException conflict) {
             sendError(exchange, 409, "IDEMPOTENCY_CONFLICT", safeMessage(conflict));
+        } catch (IllegalStateException conflict) {
+            sendError(exchange, 409, "CONFLICT", safeMessage(conflict));
         } catch (IllegalArgumentException exception) {
             sendError(exchange, 400, "INVALID_REQUEST", safeMessage(exception));
         } catch (Exception exception) {
@@ -357,7 +391,7 @@ public final class ReliabilityApiServer implements AutoCloseable {
         }
     }
 
-    private static JsonNode readJson(HttpExchange exchange) throws IOException {
+    static JsonNode readJson(HttpExchange exchange) throws IOException {
         String contentType = exchange.getRequestHeaders()
             .getFirst("Content-Type");
 
@@ -399,7 +433,7 @@ public final class ReliabilityApiServer implements AutoCloseable {
 
         return body;
     }
-    private static String requiredText(
+    static String requiredText(
         JsonNode body,
         String field,
         int maxLength
@@ -429,7 +463,7 @@ public final class ReliabilityApiServer implements AutoCloseable {
         return text;
     }
 
-    private static int parseInteger(String value, String field) {
+    static int parseInteger(String value, String field) {
         try {
             return Integer.parseInt(value);
         } catch (NumberFormatException exception) {
@@ -439,7 +473,7 @@ public final class ReliabilityApiServer implements AutoCloseable {
         }
     }
 
-    private static Map<String, String> parseQuery(String rawQuery) {
+    static Map<String, String> parseQuery(String rawQuery) {
         if (rawQuery == null || rawQuery.isBlank()) {
             return Map.of();
         }
@@ -482,7 +516,7 @@ public final class ReliabilityApiServer implements AutoCloseable {
             "Allowed method: " + allowed);
     }
 
-    private static void sendError(
+    static void sendError(
         HttpExchange exchange,
         int status,
         String code,
@@ -494,7 +528,7 @@ public final class ReliabilityApiServer implements AutoCloseable {
         sendJson(exchange, status, response);
     }
 
-    private static void sendJson(
+    static void sendJson(
         HttpExchange exchange,
         int status,
         Object body
@@ -518,7 +552,7 @@ public final class ReliabilityApiServer implements AutoCloseable {
         }
     }
 
-    private static final class MethodNotAllowedException extends RuntimeException {
+    static final class MethodNotAllowedException extends RuntimeException {
         private final String allowed;
 
         MethodNotAllowedException(String allowed) {
@@ -534,6 +568,7 @@ public final class ReliabilityApiServer implements AutoCloseable {
     public void close() {
         server.stop(1);
         executor.shutdownNow();
+        consumerDeadLetterApi.close();
     }
 
     public static void main(String[] args) throws Exception {

@@ -298,5 +298,102 @@ class LyapunovCliTest {
             server.stop(0);
         }
     }
+
+    @Test
+    void consumerDeadLettersCommandsCallAuthenticatedApi() throws Exception {
+        HttpServer server = HttpServer.create(
+            new InetSocketAddress("127.0.0.1", 0), 0
+        );
+        java.util.List<String> calls = new java.util.ArrayList<>();
+
+        server.createContext("/api/v1/consumer-dead-letters", exchange -> {
+            calls.add(exchange.getRequestMethod() + " "
+                + exchange.getRequestURI().toString() + " "
+                + exchange.getRequestHeaders().getFirst("Authorization"));
+            byte[] body = "{\"id\":7,\"status\":\"OPEN\"}"
+                .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort();
+            String listed = executeWithCapturedStdout(
+                "--api-url", url, "--api-token", "ops-token",
+                "consumer-dead-letters", "list", "--status", "OPEN",
+                "--limit", "10", "--offset", "0"
+            );
+            String shown = executeWithCapturedStdout(
+                "--api-url", url, "--api-token", "ops-token",
+                "consumer-dead-letters", "show", "7"
+            );
+            executeWithCapturedStdout(
+                "--api-url", url, "--api-token", "ops-token",
+                "consumer-dead-letters", "skip", "7", "--reason", "bad payload"
+            );
+
+            assertTrue(listed.contains("\"status\""));
+            assertTrue(listed.contains("OPEN"));
+            assertTrue(shown.contains("\"id\""));
+            assertTrue(shown.contains("7"));
+            assertEquals(3, calls.size());
+            assertEquals("GET /api/v1/consumer-dead-letters?status=OPEN&limit=10&offset=0 Bearer ops-token",
+                calls.get(0));
+            assertEquals("GET /api/v1/consumer-dead-letters/7 Bearer ops-token",
+                calls.get(1));
+            assertEquals("POST /api/v1/consumer-dead-letters/7/skip Bearer ops-token",
+                calls.get(2));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void chaosCommandsCallAuthenticatedApi() throws Exception {
+        HttpServer server = HttpServer.create(
+            new InetSocketAddress("127.0.0.1", 0), 0
+        );
+        java.util.List<String> calls = new java.util.ArrayList<>();
+
+        server.createContext("/api/v1/chaos", exchange -> {
+            calls.add(exchange.getRequestMethod() + " "
+                + exchange.getRequestHeaders().getFirst("Authorization"));
+            byte[] body = "{\"cleared\":1}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort();
+            executeWithCapturedStdout(
+                "--api-url", url, "--api-token", "ops-token",
+                "chaos", "arm", "BROKER_OUTAGE", "5000"
+            );
+            executeWithCapturedStdout(
+                "--api-url", url, "--api-token", "ops-token",
+                "chaos", "status", "--limit", "5"
+            );
+            String cleared = executeWithCapturedStdout(
+                "--api-url", url, "--api-token", "ops-token",
+                "chaos", "clear"
+            );
+
+            assertTrue(cleared.contains("\"cleared\""));
+            assertTrue(cleared.contains("1"));
+            assertEquals(java.util.List.of(
+                "POST Bearer ops-token",
+                "GET Bearer ops-token",
+                "DELETE Bearer ops-token"
+            ), calls);
+        } finally {
+            server.stop(0);
+        }
+    }
 }
 

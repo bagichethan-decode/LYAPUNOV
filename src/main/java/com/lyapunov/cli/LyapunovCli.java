@@ -2,12 +2,13 @@ package com.lyapunov.cli;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.lyapunov.chaos.ChaosCli;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
+import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 import picocli.CommandLine.ParentCommand;
+import picocli.CommandLine.Spec;
 
 import java.net.URI;
 import java.net.URLEncoder;
@@ -27,7 +28,8 @@ import java.util.concurrent.Callable;
         LyapunovCli.StatusCommand.class,
         LyapunovCli.WorkersCommand.class,
         LyapunovCli.EventsCommand.class,
-        ChaosCli.class
+        LyapunovCli.ChaosCommand.class,
+        LyapunovCli.ConsumerDeadLettersCommand.class
     }
 )
 public final class LyapunovCli implements Runnable {
@@ -66,8 +68,12 @@ public final class LyapunovCli implements Runnable {
         CommandLine.usage(this, System.out);
     }
 
-    private ApiClient client() {
+    ApiClient client() {
         return new ApiClient(apiUrl, apiToken);
+    }
+
+    private static ApiClient client(CommandSpec spec) {
+        return ((LyapunovCli) spec.root().userObject()).client();
     }
 
     @Command(
@@ -274,6 +280,196 @@ public final class LyapunovCli implements Runnable {
         }
     }
 
+    @Command(
+        name = "chaos",
+        description = "Arm, inspect or clear bounded chaos commands via the authenticated API.",
+        subcommands = {
+            LyapunovCli.ChaosArmCommand.class,
+            LyapunovCli.ChaosStatusCommand.class,
+            LyapunovCli.ChaosClearCommand.class
+        }
+    )
+    static final class ChaosCommand implements Runnable {
+        @Override
+        public void run() {
+            CommandLine.usage(this, System.out);
+        }
+    }
+
+    @Command(name = "arm", description = "Arm a fault for a bounded duration.")
+    static final class ChaosArmCommand implements Callable<Integer> {
+
+        @Spec
+        private CommandSpec spec;
+
+        @Parameters(index = "0", description = "Fault name (for example BROKER_OUTAGE)")
+        private String fault;
+
+        @Parameters(index = "1", description = "Duration in milliseconds")
+        private long durationMillis;
+
+        @Option(names = "--by", description = "Requested-by identity (must match the API token)")
+        private String requestedBy;
+
+        @Override
+        public Integer call() throws Exception {
+            var body = JSON.createObjectNode();
+            body.put("fault", fault);
+            body.put("durationMillis", durationMillis);
+            if (requestedBy != null) {
+                body.put("requestedBy", requestedBy);
+            }
+            print(client(spec).post("/api/v1/chaos", JSON.writeValueAsString(body)));
+            return 0;
+        }
+    }
+
+    @Command(name = "status", description = "Show recent chaos commands.")
+    static final class ChaosStatusCommand implements Callable<Integer> {
+
+        @Spec
+        private CommandSpec spec;
+
+        @Option(names = "--limit", defaultValue = "10", description = "Page size (1-100)")
+        private int limit;
+
+        @Override
+        public Integer call() throws Exception {
+            print(client(spec).get("/api/v1/chaos?limit=" + limit));
+            return 0;
+        }
+    }
+
+    @Command(name = "clear", description = "Clear all active chaos commands.")
+    static final class ChaosClearCommand implements Callable<Integer> {
+
+        @Spec
+        private CommandSpec spec;
+
+        @Override
+        public Integer call() throws Exception {
+            print(client(spec).delete("/api/v1/chaos"));
+            return 0;
+        }
+    }
+
+    @Command(
+        name = "consumer-dead-letters",
+        description = "Inspect, replay or skip consumer dead letters via the authenticated API.",
+        subcommands = {
+            LyapunovCli.DlqListCommand.class,
+            LyapunovCli.DlqShowCommand.class,
+            LyapunovCli.DlqReplayCommand.class,
+            LyapunovCli.DlqSkipCommand.class
+        }
+    )
+    static final class ConsumerDeadLettersCommand implements Runnable {
+        @Spec
+        private CommandSpec spec;
+
+        @Override
+        public void run() {
+            CommandLine.usage(this, System.out);
+        }
+    }
+
+    @Command(name = "list", description = "List consumer dead letters, newest first.")
+    static final class DlqListCommand implements Callable<Integer> {
+
+        @Spec
+        private CommandSpec spec;
+
+        @Option(names = "--status", description = "OPEN, REPLAYED or SKIPPED")
+        private String status;
+
+        @Option(names = "--limit", defaultValue = "50", description = "Page size (1-500)")
+        private int limit;
+
+        @Option(names = "--offset", defaultValue = "0", description = "Zero-based offset")
+        private int offset;
+
+        @Override
+        public Integer call() throws Exception {
+            StringBuilder path = new StringBuilder("/api/v1/consumer-dead-letters?");
+            if (status != null) {
+                path.append("status=").append(URLEncoder.encode(status, StandardCharsets.UTF_8));
+                path.append('&');
+            }
+            path.append("limit=").append(limit).append("&offset=").append(offset);
+            print(client(spec).get(path.toString()));
+            return 0;
+        }
+    }
+
+    @Command(name = "show", description = "Show one consumer dead letter by ID.")
+    static final class DlqShowCommand implements Callable<Integer> {
+
+        @Spec
+        private CommandSpec spec;
+
+        @Parameters(index = "0", description = "Dead-letter row ID")
+        private long id;
+
+        @Override
+        public Integer call() throws Exception {
+            print(client(spec).get("/api/v1/consumer-dead-letters/" + id));
+            return 0;
+        }
+    }
+
+    @Command(name = "replay", description = "Republish an OPEN dead letter and mark REPLAYED.")
+    static final class DlqReplayCommand implements Callable<Integer> {
+
+        @Spec
+        private CommandSpec spec;
+
+        @Parameters(index = "0", description = "Dead-letter row ID")
+        private long id;
+
+        @Option(names = "--reason", required = true, description = "Reason for replay")
+        private String reason;
+
+        @Override
+        public Integer call() throws Exception {
+            var body = JSON.createObjectNode();
+            body.put("reason", reason);
+            print(client(spec).post(
+                "/api/v1/consumer-dead-letters/" + id + "/replay",
+                JSON.writeValueAsString(body)
+            ));
+            return 0;
+        }
+    }
+
+    @Command(name = "skip", description = "Mark an OPEN dead letter SKIPPED.")
+    static final class DlqSkipCommand implements Callable<Integer> {
+
+        @Spec
+        private CommandSpec spec;
+
+        @Parameters(index = "0", description = "Dead-letter row ID")
+        private long id;
+
+        @Option(names = "--reason", required = true, description = "Reason for skipping")
+        private String reason;
+
+        @Override
+        public Integer call() throws Exception {
+            var body = JSON.createObjectNode();
+            body.put("reason", reason);
+            print(client(spec).post(
+                "/api/v1/consumer-dead-letters/" + id + "/skip",
+                JSON.writeValueAsString(body)
+            ));
+            return 0;
+        }
+    }
+
+    private static void print(JsonNode response) throws Exception {
+        System.out.println(JSON.writerWithDefaultPrettyPrinter()
+            .writeValueAsString(response));
+    }
+
     static final class ApiClient {
 
         private final URI baseUri;
@@ -331,6 +527,15 @@ public final class LyapunovCli implements Runnable {
 
         JsonNode post(String path, String body) throws Exception {
             return post(path, body, null);
+        }
+
+        JsonNode delete(String path) throws Exception {
+            HttpRequest.Builder builder = HttpRequest.newBuilder()
+                .uri(baseUri.resolve(path))
+                .timeout(Duration.ofSeconds(10))
+                .header("Accept", "application/json");
+            applyAuth(builder);
+            return send(builder.DELETE().build());
         }
 
         private void applyAuth(HttpRequest.Builder builder) {

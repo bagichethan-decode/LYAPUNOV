@@ -251,12 +251,16 @@ lyapunov status
 lyapunov workers list
 lyapunov events create --aggregate-type ... --aggregate-id ... --event-type ... --payload ...
 lyapunov events dead --limit 50 --offset 0
+lyapunov consumer-dead-letters list --status OPEN --limit 50 --offset 0
+lyapunov consumer-dead-letters show 42
+lyapunov consumer-dead-letters replay 42 --reason "fix deployed"
+lyapunov consumer-dead-letters skip 42 --reason "invalid payload"
 lyapunov chaos status
-lyapunov chaos arm BROKER_OUTAGE 5000 --by operator
+lyapunov chaos arm BROKER_OUTAGE 5000 --by local-operator
 lyapunov chaos clear
 ```
 
-The CLI talks to the Reliability API (default `http://127.0.0.1:8081`, override with `--api-url` or `LYAPUNOV_API_URL`). `lyapunov --version` reports `LYAPUNOV 0.1.1`, read from the Maven-filtered build version.
+The CLI talks to the authenticated Reliability API (default `http://127.0.0.1:8081`, override with `--api-url` or `LYAPUNOV_API_URL`, and pass `--api-token` or `LYAPUNOV_API_TOKEN`; Compose defaults to `local-demo-token`). `lyapunov --version` reports `LYAPUNOV 0.1.1`, read from the Maven-filtered build version.
 
 ### Monitoring
 

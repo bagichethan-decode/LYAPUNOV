@@ -206,7 +206,7 @@ public final class ConsumerDeadLetterCli implements Runnable {
         }
     }
 
-    static ObjectNode toJson(
+    public static ObjectNode toJson(
         ConsumerDeadLetter row
     ) {
         var json = JSON.createObjectNode();
