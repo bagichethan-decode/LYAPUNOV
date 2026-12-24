@@ -3,7 +3,7 @@
 
 A Java 21 / PostgreSQL / Apache Kafka reliability engineering and demonstration platform that implements the transactional outbox pattern end to end: events are written to PostgreSQL, relayed to Kafka by a lease-fenced worker, and consumed into an idempotent PostgreSQL inbox with bounded poison-pill handling.
 
-> **Scope:** LYAPUNOV is a local/demo reliability testing and learning platform, not a production-ready event platform or a drop-in atomic enqueue API for an arbitrary separate business database. See [Integrating your application](docs/INTEGRATING_YOUR_APPLICATION.md) for the exact integration boundary and a runnable single-transaction sample.
+> **Scope:** LYAPUNOV is a local/demo reliability testing and learning platform, not a production-ready event platform or a drop-in atomic enqueue API for an arbitrary separate business database. See [Integrating your application](docs/INTEGRATING_YOUR_APPLICATION.md) for the exact integration boundary and a runnable single-transaction sample, and [Hardened deployment reference](docs/PRODUCTION_DEPLOYMENT.md) for TLS/SASL, replication, backups, secret management, network policies and rolling deployments.
 
 ![Java](https://img.shields.io/badge/Java-21-orange?logo=openjdk)
 ![Kafka](https://img.shields.io/badge/Apache_Kafka-3.7-black?logo=apachekafka)

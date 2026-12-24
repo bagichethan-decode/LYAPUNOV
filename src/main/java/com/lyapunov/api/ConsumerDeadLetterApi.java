@@ -221,6 +221,7 @@ final class ConsumerDeadLetterApi {
             );
             properties.put(ProducerConfig.ACKS_CONFIG, "all");
             properties.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, "true");
+            com.lyapunov.kafka.KafkaClientConfig.applySecurity(properties);
             producer = new KafkaProducer<>(properties);
         }
         return producer;

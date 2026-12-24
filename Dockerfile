@@ -17,7 +17,8 @@ WORKDIR /app
 RUN mkdir -p /app/dependency \
     && chown -R 10001:10001 /app
 
-COPY --from=builder --chown=10001:10001 /workspace/target/lyapunov-0.1.1.jar /app/app.jar
+RUN cp /workspace/target/lyapunov-*-all.jar /app/app.jar \
+    && chown 10001:10001 /app/app.jar
 COPY --from=builder --chown=10001:10001 /app/dependency/ /app/dependency/
 
 USER 10001:10001

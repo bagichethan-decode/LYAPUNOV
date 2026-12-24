@@ -1,0 +1,121 @@
+# Scheduled logical backups. Mirrors the backup files to off-cluster object
+# storage using Velero/stash or an init/upload sidecar in real deployments;
+# a PVC alone is not an off-site backup.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lyapunov-backups
+  namespace: lyapunov
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: fast-ssd
+  resources:
+    requests:
+      storage: 200Gi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lyapunov-backup-scripts
+  namespace: lyapunov
+data:
+  backup-postgres.sh: |
+    #!/bin/sh
+    set -eu
+    DB="${PGDATABASE:-lyapunov}"
+    BACKUP_DIR="${BACKUP_DIR:-/backups}"
+    RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
+    STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+    TARGET="${BACKUP_DIR}/${DB}-${STAMP}.dump"
+    mkdir -p "$BACKUP_DIR"
+    umask 077
+    SSL_OPTS=""
+    if [ -n "${PGSSLROOTCERT:-}" ]; then
+      SSL_OPTS="sslmode=verify-full&sslrootcert=${PGSSLROOTCERT}"
+    fi
+    PGPASSWORD="$PGPASSWORD" pg_dump \
+      --host="$PGHOST" --port="${PGPORT:-5432}" --username="$PGUSER" \
+      --dbname="${DB}?${SSL_OPTS}" --format=custom --no-owner --no-privileges \
+      --compress=9 --file="$TARGET"
+    PGPASSWORD="$PGPASSWORD" pg_restore --list "$TARGET" >/dev/null
+    sha256sum "$TARGET" > "${TARGET}.sha256"
+    find "$BACKUP_DIR" -maxdepth 1 -type f -name "${DB}-*.dump" -mtime "+${RETENTION_DAYS}" -delete
+    find "$BACKUP_DIR" -maxdepth 1 -type f -name "${DB}-*.dump.sha256" -mtime "+${RETENTION_DAYS}" -delete
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: lyapunov-postgres-backup
+  namespace: lyapunov
+spec:
+  schedule: "15 2 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 7
+  failedJobsHistoryLimit: 7
+  startingDeadlineSeconds: 600
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: backup
+              image: postgres:16
+              command: ["/bin/sh", "/scripts/backup-postgres.sh"]
+              env:
+                - name: PGHOST
+                  value: lyapunov-postgres-primary
+                - name: PGUSER
+                  value: lyapunov
+                - name: PGDATABASE
+                  value: lyapunov
+                - name: PGSSLROOTCERT
+                  value: /etc/ssl/postgres/ca.crt
+                - name: BACKUP_DIR
+                  value: /backups
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: lyapunov-secrets
+                      key: LYAPUNOV_DB_PASSWORD
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                limits:
+                  cpu: "1"
+                  memory: 1Gi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                  readOnly: true
+                - name: backups
+                  mountPath: /backups
+                - name: postgres-ca
+                  mountPath: /etc/ssl/postgres
+                  readOnly: true
+          volumes:
+            - name: scripts
+              configMap:
+                name: lyapunov-backup-scripts
+                defaultMode: 0500
+            - name: backups
+              persistentVolumeClaim:
+                claimName: lyapunov-backups
+            - name: postgres-ca
+              secret:
+                secretName: lyapunov-postgres-tls
+                items:
+                  - key: ca.crt
+                    path: ca.crt

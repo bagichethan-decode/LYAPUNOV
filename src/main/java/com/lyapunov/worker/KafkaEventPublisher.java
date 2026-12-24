@@ -54,6 +54,7 @@ public final class KafkaEventPublisher implements EventPublisher {
         if (!Boolean.parseBoolean(copy.getProperty("enable.idempotence"))) {
             throw new IllegalArgumentException("Kafka producer idempotence must be enabled");
         }
+        com.lyapunov.kafka.KafkaClientConfig.applySecurity(copy);
         return copy;
     }
 

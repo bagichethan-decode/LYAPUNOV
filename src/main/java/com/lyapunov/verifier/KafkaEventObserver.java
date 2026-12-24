@@ -71,6 +71,7 @@ public class KafkaEventObserver implements AutoCloseable {
         );
         properties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
         properties.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false");
+        com.lyapunov.kafka.KafkaClientConfig.applySecurity(properties);
         return new KafkaConsumer<>(properties);
     }
 

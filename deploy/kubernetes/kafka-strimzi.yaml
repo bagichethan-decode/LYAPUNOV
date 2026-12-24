@@ -1,0 +1,112 @@
+# Requires the Strimzi Kafka Operator (https://strimzi.io/).
+# 3 brokers, RF=3, min.insync.replicas=2, TLS + SASL SCRAM-SHA-512.
+apiVersion: kafka.strimzi.io/v1beta2
+kind: Kafka
+metadata:
+  name: lyapunov-kafka
+  namespace: lyapunov
+spec:
+  kafka:
+    version: 3.7.0
+    replicas: 3
+    listeners:
+      - name: secure
+        port: 9093
+        type: internal
+        tls: true
+        authentication:
+          type: scram-sha-512
+    config:
+      offsets.topic.replication.factor: 3
+      transaction.state.log.replication.factor: 3
+      transaction.state.log.min.isr: 2
+      default.replication.factor: 3
+      min.insync.replicas: 2
+      auto.create.topics.enable: false
+      log.message.format.version: "3.7"
+      inter.broker.protocol.version: "3.7"
+    authorization:
+      type: simple
+      superUsers:
+        - CN=lyapunov-kafka
+    storage:
+      type: persistent-claim
+      size: 200Gi
+      class: fast-ssd
+      deleteClaim: false
+    resources:
+      requests:
+        cpu: 500m
+        memory: 2Gi
+      limits:
+        cpu: "2"
+        memory: 4Gi
+    readinessProbe:
+      initialDelaySeconds: 15
+      timeoutSeconds: 5
+      failureThreshold: 3
+    livenessProbe:
+      initialDelaySeconds: 30
+      timeoutSeconds: 5
+      failureThreshold: 3
+    template:
+      pod:
+        labels:
+          app.kubernetes.io/name: strimzi-kafka
+  zookeeper:
+    replicas: 3
+    storage:
+      type: persistent-claim
+      size: 20Gi
+      class: fast-ssd
+      deleteClaim: false
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+  entityOperator:
+    topicOperator: {}
+    userOperator: {}
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaUser
+metadata:
+  name: lyapunov-client
+  namespace: lyapunov
+  labels:
+    strimzi.io/cluster: lyapunov-kafka
+spec:
+  authentication:
+    type: scram-sha-512
+  authorization:
+    type: simple
+    acls:
+      - resource:
+          type: topic
+          name: lyapunov.events
+          patternType: literal
+        operations: [Read, Write, Describe]
+        host: "*"
+      - resource:
+          type: group
+          name: lyapunov-consumer
+          patternType: literal
+        operations: [Read, Describe]
+        host: "*"
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: lyapunov.events
+  namespace: lyapunov
+  labels:
+    strimzi.io/cluster: lyapunov-kafka
+spec:
+  partitions: 6
+  replicas: 3
+  config:
+    min.insync.replicas: 2
+    retention.ms: "604800000"

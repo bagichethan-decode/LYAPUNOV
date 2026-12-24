@@ -16,10 +16,16 @@ public final class ApiHealthcheckCli {
             "LYAPUNOV_API_PORT",
             "8080"
         );
+        String path = args.length > 0
+            ? args[0]
+            : System.getenv().getOrDefault(
+                "LYAPUNOV_HEALTHCHECK_PATH",
+                "/api/v1/health/ready"
+            );
 
         try {
             URI endpoint = URI.create(
-                "http://127.0.0.1:" + port + "/api/v1/health/ready"
+                "http://127.0.0.1:" + port + path
             );
 
             HttpClient client = HttpClient.newBuilder()

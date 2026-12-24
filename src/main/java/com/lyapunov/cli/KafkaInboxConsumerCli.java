@@ -144,6 +144,7 @@ public final class KafkaInboxConsumerCli {
                 ConsumerConfig.MAX_POLL_INTERVAL_MS_CONFIG,
                 (int) maxPollIntervalMillis
             );
+            com.lyapunov.kafka.KafkaClientConfig.applySecurity(consumerProperties);
 
             AtomicBoolean running = new AtomicBoolean(true);
 

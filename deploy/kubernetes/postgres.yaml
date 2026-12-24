@@ -1,0 +1,198 @@
+# PostgreSQL 16 primary + 2 streaming replicas (StatefulSet).
+# TLS is enabled through cert-manager (lyapunov-postgres-tls secret).
+# WAL archiving/PITR is configured by deploy/scripts/backup-postgres.sh on the primary.
+apiVersion: v1
+kind: Service
+metadata:
+  name: lyapunov-postgres
+  namespace: lyapunov
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: lyapunov-postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lyapunov-postgres-primary
+  namespace: lyapunov
+spec:
+  type: ClusterIP
+  # Manual promotion runbook updates this pod-name selector during failover.
+  selector:
+    statefulset.kubernetes.io/pod-name: lyapunov-postgres-0
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: lyapunov-postgres-pdb
+  namespace: lyapunov
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: lyapunov-postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: lyapunov-postgres
+  namespace: lyapunov
+spec:
+  serviceName: lyapunov-postgres
+  replicas: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: lyapunov-postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: lyapunov-postgres
+        app.kubernetes.io/component: postgres
+        app.kubernetes.io/part-of: lyapunov
+    spec:
+      serviceAccountName: lyapunov-postgres
+      securityContext:
+        fsGroup: 999
+        runAsUser: 999
+        runAsGroup: 999
+      initContainers:
+        - name: fix-permissions
+          image: postgres:16
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+          command: ["/bin/sh", "-c"]
+          args:
+            - "chown -R 999:999 /var/lib/postgresql/data && chmod 700 /var/lib/postgresql/data"
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+        - name: configure-standby
+          image: postgres:16
+          env:
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+            - name: POSTGRES_REPLICATION_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: lyapunov-secrets
+                  key: POSTGRES_REPLICATION_PASSWORD
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              ORDINAL=$(hostname | awk -F- '{print $NF}')
+              if [ "$ORDINAL" = "0" ]; then
+                echo "Primary pod: skipping pg_basebackup"
+                exit 0
+              fi
+              if [ -f "$PGDATA/PG_VERSION" ]; then
+                echo "Standby data already initialized"
+                exit 0
+              fi
+              export PGPASSWORD="$POSTGRES_REPLICATION_PASSWORD"
+              PRIMARY="lyapunov-postgres-0.lyapunov-postgres"
+              for attempt in $(seq 1 60); do
+                if pg_basebackup -h "$PRIMARY" -p 5432 -U repl_user \
+                    -D "$PGDATA" -Fp -Xs -P -R; then
+                  echo "Standby initialized from primary"
+                  exit 0
+                fi
+                echo "Waiting for primary replication role (attempt $attempt/60)"
+                sleep 5
+              done
+              echo "Timed out waiting for primary" >&2
+              exit 1
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+      containers:
+        - name: postgres
+          image: postgres:16
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: lyapunov
+            - name: POSTGRES_USER
+              value: lyapunov
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: lyapunov-secrets
+                  key: LYAPUNOV_DB_PASSWORD
+            - name: POSTGRES_REPLICATION_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: lyapunov-secrets
+                  key: POSTGRES_REPLICATION_PASSWORD
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              ORDINAL=$(hostname | awk -F- '{print $NF}')
+              if [ "$ORDINAL" = "0" ]; then
+                (
+                  until pg_isready -U lyapunov -d lyapunov; do sleep 2; done
+                  psql -U lyapunov -d lyapunov -v repl_password="$POSTGRES_REPLICATION_PASSWORD" \
+                    -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'repl_user') THEN EXECUTE format('CREATE ROLE repl_user WITH REPLICATION LOGIN PASSWORD %L', :'repl_password'); END IF; END \$\$;"
+                ) &
+              fi
+              exec /usr/local/bin/docker-entrypoint.sh postgres \
+                -c config_file=/etc/postgresql/conf/postgresql.conf \
+                -c hba_file=/etc/postgresql/conf/pg_hba.conf
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "lyapunov", "-d", "lyapunov"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "lyapunov", "-d", "lyapunov"]
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 4Gi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: postgres-config
+              mountPath: /etc/postgresql/conf
+              readOnly: true
+            - name: postgres-tls
+              mountPath: /etc/ssl/postgres
+              readOnly: true
+      volumes:
+        - name: postgres-config
+          configMap:
+            name: lyapunov-postgres-config
+        - name: postgres-tls
+          secret:
+            secretName: lyapunov-postgres-tls
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: fast-ssd
+        resources:
+          requests:
+            storage: 100Gi

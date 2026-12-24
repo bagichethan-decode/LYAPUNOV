@@ -269,6 +269,7 @@ public final class ConsumerDeadLetterCli implements Runnable {
         );
         properties.put(ProducerConfig.ACKS_CONFIG, "all");
         properties.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, "true");
+        com.lyapunov.kafka.KafkaClientConfig.applySecurity(properties);
         return new KafkaProducer<>(properties);
     }
 }

@@ -1,0 +1,59 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lyapunov-config
+  namespace: lyapunov
+data:
+  LYAPUNOV_API_HOST: "0.0.0.0"
+  LYAPUNOV_API_PORT: "8081"
+  LYAPUNOV_HEALTH_API_PORT: "8080"
+  LYAPUNOV_JDBC_URL: "jdbc:postgresql://lyapunov-postgres-primary:5432/lyapunov?ssl=true&sslmode=verify-full&sslrootcert=/etc/ssl/postgres/ca.crt"
+  LYAPUNOV_WORKER_ID: "lyapunov-relay"
+  LYAPUNOV_WORKER_BATCH_SIZE: "100"
+  LYAPUNOV_WORKER_MAX_RETRIES: "8"
+  LYAPUNOV_WORKER_LEASE_SECONDS: "30"
+  LYAPUNOV_WORKER_POLL_MILLIS: "500"
+  LYAPUNOV_WORKER_HEARTBEAT_SECONDS: "10"
+  LYAPUNOV_KAFKA_TOPIC: "lyapunov.events"
+  LYAPUNOV_CONSUMER_GROUP_ID: "lyapunov-consumer"
+  LYAPUNOV_CONSUMER_NAME: "lyapunov-consumer"
+  LYAPUNOV_CONSUMER_MAX_BUSINESS_ATTEMPTS: "5"
+  KAFKA_BOOTSTRAP_SERVERS: "lyapunov-kafka-bootstrap:9093"
+  KAFKA_SECURITY_PROTOCOL: "SASL_SSL"
+  KAFKA_SASL_MECHANISM: "SCRAM-SHA-512"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lyapunov-postgres-config
+  namespace: lyapunov
+data:
+  postgresql.conf: |
+    listen_addresses = '*'
+    port = 5432
+    max_connections = 200
+    shared_buffers = 512MB
+    effective_cache_size = 1536MB
+    work_mem = 16MB
+    maintenance_work_mem = 256MB
+    wal_level = replica
+    wal_compression = on
+    max_wal_senders = 10
+    max_replication_slots = 10
+    wal_keep_size = 4096MB
+    hot_standby = on
+    synchronous_commit = on
+    password_encryption = scram-sha-256
+    ssl = on
+    ssl_cert_file = '/etc/ssl/postgres/tls.crt'
+    ssl_key_file = '/etc/ssl/postgres/tls.key'
+    ssl_ca_file = '/etc/ssl/postgres/ca.crt'
+    log_min_duration_statement = 1000
+    log_checkpoints = on
+    log_connections = on
+    log_disconnections = on
+  pg_hba.conf: |
+    local   all             all                                     scram-sha-256
+    host    all             all             10.0.0.0/8              scram-sha-256
+    hostssl all             all             10.0.0.0/8              scram-sha-256
+    hostssl replication     repl_user       10.0.0.0/8              scram-sha-256
