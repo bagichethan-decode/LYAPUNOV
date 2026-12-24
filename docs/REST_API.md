@@ -47,6 +47,7 @@ Compose ships a loopback-only demo token (`local-demo-token`) for convenience:
 ```powershell
 curl -X POST http://127.0.0.1:8081/api/v1/events `
   -H "Authorization: Bearer local-demo-token" `
+  -H "Idempotency-Key: 0a1b2c3d-order-1001-created" `
   -H "Content-Type: application/json" `
   -d '{"aggregateType":"ORDER","aggregateId":"order-1001","eventType":"ORDER_CREATED","payload":{"orderId":"order-1001"}}'
 ```
@@ -63,9 +64,24 @@ Returns API and database availability (unauthenticated probe).
 ### Enqueue event
 POST /api/v1/events
 
-Content-Type: application/json
+Headers:
+- `Authorization: Bearer <token>` or `X-API-Key: <token>` (required, `events:write`)
+- `Idempotency-Key: <key>` (required, 1–255 printable ASCII characters)
+- `Content-Type: application/json` (required)
 
-Example request:
+Optional JSON field `eventId` accepts a caller-supplied UUID.
+
+The `Idempotency-Key` and the outbox row are written in the same PostgreSQL transaction under a transaction-scoped advisory lock. Retrying the same key with an equivalent request (ignoring JSON key order and whitespace) returns the original `201` response with `Idempotency-Replayed: true` and creates no duplicate event. Reusing the key with a different body, or reusing an `eventId`, returns `409 IDEMPOTENCY_CONFLICT`.
+
+The unified CLI sends a fresh key automatically, or accepts `--idempotency-key` and `--event-id`:
+
+```bash
+lyapunov events create --aggregate-type ORDER --aggregate-id order-1001 \
+  --event-type ORDER_CREATED --payload '{"orderId":"order-1001"}' \
+  --idempotency-key 0a1b2c3d-order-1001-created
+```
+
+Example request body:
 {"aggregateType":"ORDER","aggregateId":"order-1001","eventType":"ORDER_CREATED","payload":{"orderId":"order-1001","amount":1250}}
 
 **Integration boundary:** this endpoint inserts only into LYAPUNOV's `outbox_events` table in its own transaction. It is for local demos and fault experiments, not for atomically saving business data in a separate application database. To write your business row and an outbox row in the same transaction, see [INTEGRATING_YOUR_APPLICATION.md](INTEGRATING_YOUR_APPLICATION.md).

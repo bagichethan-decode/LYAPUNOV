@@ -44,6 +44,16 @@ public final class LyapunovCli implements Runnable {
         "http://127.0.0.1:8081"
     );
 
+    @Option(
+        names = "--api-token",
+        scope = CommandLine.ScopeType.INHERIT,
+        description = "Bearer/API token for authenticated REST calls."
+    )
+    private String apiToken = System.getenv().getOrDefault(
+        "LYAPUNOV_API_TOKEN",
+        ""
+    );
+
     public static void main(String[] args) {
         int exitCode = new CommandLine(new LyapunovCli()).execute(args);
         if (exitCode != 0) {
@@ -57,7 +67,7 @@ public final class LyapunovCli implements Runnable {
     }
 
     private ApiClient client() {
-        return new ApiClient(apiUrl);
+        return new ApiClient(apiUrl, apiToken);
     }
 
     @Command(
@@ -206,6 +216,18 @@ public final class LyapunovCli implements Runnable {
         )
         private String payload;
 
+        @Option(
+            names = "--idempotency-key",
+            description = "Retry-safe key; a random UUID is used when omitted."
+        )
+        private String idempotencyKey;
+
+        @Option(
+            names = "--event-id",
+            description = "Optional caller-supplied event UUID."
+        )
+        private String eventId;
+
         @Override
         public Integer call() throws Exception {
             JsonNode payloadNode;
@@ -231,10 +253,18 @@ public final class LyapunovCli implements Runnable {
             body.put("aggregateId", aggregateId);
             body.put("eventType", eventType);
             body.set("payload", payloadNode);
+            if (eventId != null) {
+                body.put("eventId", eventId);
+            }
+
+            String key = idempotencyKey != null
+                ? idempotencyKey
+                : java.util.UUID.randomUUID().toString();
 
             JsonNode response = events.parent.client().post(
                 "/api/v1/events",
-                JSON.writeValueAsString(body)
+                JSON.writeValueAsString(body),
+                key
             );
 
             System.out.println(JSON.writerWithDefaultPrettyPrinter()
@@ -248,8 +278,9 @@ public final class LyapunovCli implements Runnable {
 
         private final URI baseUri;
         private final HttpClient httpClient;
+        private final String token;
 
-        ApiClient(String baseUrl) {
+        ApiClient(String baseUrl, String token) {
             if (baseUrl == null || baseUrl.isBlank()) {
                 throw new IllegalArgumentException(
                     "API URL must not be blank"
@@ -261,6 +292,7 @@ public final class LyapunovCli implements Runnable {
                 : baseUrl;
 
             this.baseUri = URI.create(normalized);
+            this.token = token == null ? "" : token.trim();
 
             if (!"http".equalsIgnoreCase(baseUri.getScheme())
                 && !"https".equalsIgnoreCase(baseUri.getScheme())) {
@@ -275,26 +307,36 @@ public final class LyapunovCli implements Runnable {
         }
 
         JsonNode get(String path) throws Exception {
-            HttpRequest request = HttpRequest.newBuilder()
+            HttpRequest.Builder builder = HttpRequest.newBuilder()
+                .uri(baseUri.resolve(path))
+                .timeout(Duration.ofSeconds(10))
+                .header("Accept", "application/json");
+            applyAuth(builder);
+            return send(builder.GET().build());
+        }
+
+        JsonNode post(String path, String body, String idempotencyKey)
+            throws Exception {
+            HttpRequest.Builder builder = HttpRequest.newBuilder()
                 .uri(baseUri.resolve(path))
                 .timeout(Duration.ofSeconds(10))
                 .header("Accept", "application/json")
-                .GET()
-                .build();
-
-            return send(request);
+                .header("Content-Type", "application/json");
+            applyAuth(builder);
+            if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+                builder.header("Idempotency-Key", idempotencyKey);
+            }
+            return send(builder.POST(HttpRequest.BodyPublishers.ofString(body)).build());
         }
 
         JsonNode post(String path, String body) throws Exception {
-            HttpRequest request = HttpRequest.newBuilder()
-                .uri(baseUri.resolve(path))
-                .timeout(Duration.ofSeconds(10))
-                .header("Accept", "application/json")
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body))
-                .build();
+            return post(path, body, null);
+        }
 
-            return send(request);
+        private void applyAuth(HttpRequest.Builder builder) {
+            if (!token.isEmpty()) {
+                builder.header("Authorization", "Bearer " + token);
+            }
         }
 
         private JsonNode send(HttpRequest request) throws Exception {

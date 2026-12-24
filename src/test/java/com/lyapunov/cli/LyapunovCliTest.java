@@ -186,9 +186,13 @@ class LyapunovCliTest {
 
         AtomicReference<String> receivedBody = new AtomicReference<>();
         AtomicReference<String> receivedMethod = new AtomicReference<>();
+        AtomicReference<String> receivedAuth = new AtomicReference<>();
+        AtomicReference<String> receivedKey = new AtomicReference<>();
 
         server.createContext("/api/v1/events", exchange -> {
             receivedMethod.set(exchange.getRequestMethod());
+            receivedAuth.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            receivedKey.set(exchange.getRequestHeaders().getFirst("Idempotency-Key"));
             receivedBody.set(new String(
                 exchange.getRequestBody().readAllBytes(),
                 StandardCharsets.UTF_8
@@ -217,14 +221,21 @@ class LyapunovCliTest {
 
             String output = executeWithCapturedStdout(
                 "--api-url", url,
+                "--api-token", "test-token",
                 "events", "create",
                 "--aggregate-type", "ORDER",
                 "--aggregate-id", "order-1001",
                 "--event-type", "ORDER_CREATED",
+                "--idempotency-key", "key-42",
+                "--event-id", "11111111-1111-1111-1111-111111111111",
                 "--payload", "{\"orderId\":\"order-1001\",\"amount\":1250}"
             );
 
             assertEquals("POST", receivedMethod.get());
+            assertEquals("Bearer test-token", receivedAuth.get());
+            assertEquals("key-42", receivedKey.get());
+            assertTrue(receivedBody.get().contains(
+                "\"eventId\":\"11111111-1111-1111-1111-111111111111\""));
             assertTrue(receivedBody.get().contains("\"aggregateType\":\"ORDER\""));
             assertTrue(receivedBody.get().contains("\"ORDER_CREATED\""));
             assertTrue(receivedBody.get().contains("\"amount\":1250"));

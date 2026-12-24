@@ -48,6 +48,34 @@ public class OutboxRepository {
         String eventType,
         String payload
     ) throws SQLException {
+        return enqueue((UUID) null, aggregateType, aggregateId, eventType, payload);
+    }
+
+    /**
+     * Atomically enqueues an event with a caller-supplied event ID. Duplicate
+     * IDs fail with a PostgreSQL unique violation rather than creating a second
+     * logical event.
+     */
+    public OutboxEvent enqueue(
+        UUID eventId,
+        String aggregateType,
+        String aggregateId,
+        String eventType,
+        String payload
+    ) throws SQLException {
+        if (eventId == null) {
+            throw new IllegalArgumentException("eventId must not be null");
+        }
+        return enqueueInternal(eventId, aggregateType, aggregateId, eventType, payload);
+    }
+
+    private OutboxEvent enqueueInternal(
+        UUID eventId,
+        String aggregateType,
+        String aggregateId,
+        String eventType,
+        String payload
+    ) throws SQLException {
 
         validateEnqueueField(aggregateType, "aggregateType");
         validateEnqueueField(aggregateId, "aggregateId");
@@ -63,7 +91,7 @@ public class OutboxRepository {
 
             try {
                 OutboxEvent event = insertEvent(
-                    conn, aggregateType, aggregateId, eventType, payload
+                    conn, eventId, aggregateType, aggregateId, eventType, payload
                 );
                 conn.commit();
                 return event;
@@ -717,6 +745,22 @@ UPDATE outbox_events
         String eventType,
         String payload
     ) throws SQLException {
+        return enqueue(connection, null, aggregateType, aggregateId, eventType, payload);
+    }
+
+    /**
+     * Enqueues an event with a caller-owned transaction and caller-supplied ID.
+     * The caller must have disabled auto-commit and remains responsible for
+     * commit or rollback.
+     */
+    public OutboxEvent enqueue(
+        Connection connection,
+        UUID eventId,
+        String aggregateType,
+        String aggregateId,
+        String eventType,
+        String payload
+    ) throws SQLException {
 
         if (connection == null) {
             throw new IllegalArgumentException("connection must not be null");
@@ -743,16 +787,17 @@ UPDATE outbox_events
         }
 
         return insertEvent(
-            connection, aggregateType, aggregateId, eventType, payload
+            connection, eventId, aggregateType, aggregateId, eventType, payload
         );
     }
 
     /**
-     * Shared insert used by both enqueue entry points. Sequence allocation is
+     * Shared insert used by all enqueue entry points. Sequence allocation is
      * serialized per aggregate with a transaction-scoped advisory lock.
      */
     private OutboxEvent insertEvent(
         Connection connection,
+        UUID eventId,
         String aggregateType,
         String aggregateId,
         String eventType,
@@ -772,6 +817,7 @@ UPDATE outbox_events
 
         String insertSql = """
             INSERT INTO outbox_events (
+                id,
                 aggregate_type,
                 aggregate_id,
                 sequence_number,
@@ -781,7 +827,8 @@ UPDATE outbox_events
                 retry_count,
                 next_attempt_at
             )
-            VALUES (?, ?, ?, ?, ?::jsonb, 'PENDING', 0, clock_timestamp())
+            VALUES (COALESCE(?::uuid, gen_random_uuid()), ?, ?, ?, ?, ?::jsonb,
+                    'PENDING', 0, clock_timestamp())
             RETURNING id, aggregate_type, aggregate_id, sequence_number,
                       event_type, payload, status, retry_count, claimed_by,
                       claim_token, lease_expires_at, created_at, updated_at
@@ -814,11 +861,12 @@ UPDATE outbox_events
 
         try (PreparedStatement insertStmt =
                  connection.prepareStatement(insertSql)) {
-            insertStmt.setString(1, aggregateType);
-            insertStmt.setString(2, aggregateId);
-            insertStmt.setLong(3, sequenceNumber);
-            insertStmt.setString(4, eventType);
-            insertStmt.setString(5, payload);
+            insertStmt.setObject(1, eventId);
+            insertStmt.setString(2, aggregateType);
+            insertStmt.setString(3, aggregateId);
+            insertStmt.setLong(4, sequenceNumber);
+            insertStmt.setString(5, eventType);
+            insertStmt.setString(6, payload);
 
             try (ResultSet rs = insertStmt.executeQuery()) {
                 if (!rs.next()) {

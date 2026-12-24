@@ -42,6 +42,7 @@ public final class ReliabilityApiServer implements AutoCloseable {
     private final OutboxRepository outboxRepository;
     private final WorkerHeartbeatRepository heartbeatRepository;
     private final ApiAuthPolicy auth;
+    private final ApiIdempotencyStore idempotencyStore;
 
     /**
      * Creates a server with authentication disabled. Only for isolated tests
@@ -77,6 +78,7 @@ public final class ReliabilityApiServer implements AutoCloseable {
         this.outboxRepository = new OutboxRepository(dataSource);
         this.heartbeatRepository = new WorkerHeartbeatRepository(dataSource);
         this.auth = java.util.Objects.requireNonNull(auth, "auth must not be null");
+        this.idempotencyStore = new ApiIdempotencyStore(dataSource);
 
         this.server = HttpServer.create(
             new InetSocketAddress(host, port), 64
@@ -130,6 +132,8 @@ public final class ReliabilityApiServer implements AutoCloseable {
                 unauthorized.getMessage());
         } catch (MethodNotAllowedException notAllowed) {
             sendMethodNotAllowed(exchange, notAllowed.allowed());
+        } catch (ApiIdempotencyStore.IdempotencyConflictException conflict) {
+            sendError(exchange, 409, "IDEMPOTENCY_CONFLICT", safeMessage(conflict));
         } catch (IllegalArgumentException exception) {
             sendError(exchange, 400, "INVALID_REQUEST", safeMessage(exception));
         } catch (Exception exception) {
@@ -181,11 +185,16 @@ public final class ReliabilityApiServer implements AutoCloseable {
     }
 
     private void createEvent(HttpExchange exchange) throws Exception {
+        String idempotencyKey = requiredIdempotencyKey(
+            exchange.getRequestHeaders().getFirst("Idempotency-Key")
+        );
+
         JsonNode body = readJson(exchange);
 
         String aggregateType = requiredText(body, "aggregateType", 255);
         String aggregateId = requiredText(body, "aggregateId", 255);
         String eventType = requiredText(body, "eventType", 255);
+        UUID callerEventId = optionalEventId(body);
 
         JsonNode payloadNode = body.get("payload");
 
@@ -205,23 +214,68 @@ public final class ReliabilityApiServer implements AutoCloseable {
             throw new IllegalArgumentException("payload is too large");
         }
 
-        OutboxEvent event = outboxRepository.enqueue(
-            aggregateType,
-            aggregateId,
-            eventType,
-            payload
+        ApiPrincipal principal = auth.authorize(exchange, ApiAuthPolicy.EVENTS_WRITE);
+        String requestHash = ApiIdempotencyStore.hashRequest(body);
+
+        ApiIdempotencyStore.IdempotencyResult result =
+            idempotencyStore.execute(
+                idempotencyKey,
+                ApiIdempotencyStore.SCOPE_CREATE_EVENT,
+                requestHash,
+                principal.subject(),
+                (connection, eventId) -> outboxRepository.enqueue(
+                    connection,
+                    callerEventId != null ? callerEventId : eventId,
+                    aggregateType,
+                    aggregateId,
+                    eventType,
+                    payload
+                )
+            );
+
+        exchange.getResponseHeaders().set("Idempotency-Key", idempotencyKey);
+        exchange.getResponseHeaders().set(
+            "Idempotency-Replayed", Boolean.toString(result.replayed())
         );
+        sendJson(exchange, result.status(), result.body());
+    }
 
-        ObjectNode response = JSON.createObjectNode();
-        response.put("id", event.id().toString());
-        response.put("aggregateType", event.aggregateType());
-        response.put("aggregateId", event.aggregateId());
-        response.put("sequenceNumber", event.sequenceNumber());
-        response.put("eventType", event.eventType());
-        response.put("status", event.status().name());
-        response.put("createdAt", event.createdAt().toString());
+    private static String requiredIdempotencyKey(String value) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(
+                "Idempotency-Key header is required for POST /api/v1/events"
+            );
+        }
+        String key = value.trim();
+        if (key.length() > 255) {
+            throw new IllegalArgumentException(
+                "Idempotency-Key must not exceed 255 characters"
+            );
+        }
+        for (int i = 0; i < key.length(); i++) {
+            char c = key.charAt(i);
+            if (c < 0x21 || c > 0x7e) {
+                throw new IllegalArgumentException(
+                    "Idempotency-Key must contain only printable ASCII characters"
+                );
+            }
+        }
+        return key;
+    }
 
-        sendJson(exchange, 201, response);
+    private static UUID optionalEventId(JsonNode body) {
+        JsonNode value = body.get("eventId");
+        if (value == null || value.isNull()) {
+            return null;
+        }
+        if (!value.isTextual()) {
+            throw new IllegalArgumentException("eventId must be a UUID string");
+        }
+        try {
+            return UUID.fromString(value.textValue().trim());
+        } catch (IllegalArgumentException failure) {
+            throw new IllegalArgumentException("eventId must be a valid UUID");
+        }
     }
 
     private void listDeadEvents(HttpExchange exchange) throws Exception {

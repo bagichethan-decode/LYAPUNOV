@@ -84,6 +84,7 @@ class ReliabilityApiServerAuthTest {
         }
         if (body != null) {
             builder.header("Content-Type", "application/json");
+            builder.header("Idempotency-Key", java.util.UUID.randomUUID().toString());
             builder.method(method, HttpRequest.BodyPublishers.ofString(body));
         } else {
             builder.method(method, HttpRequest.BodyPublishers.noBody());

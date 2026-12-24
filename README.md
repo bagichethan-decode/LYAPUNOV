@@ -141,6 +141,7 @@ curl http://localhost:8081/health
 ```bash
 curl -X POST http://localhost:8081/api/v1/events \
   -H "Authorization: Bearer local-demo-token" \
+  -H "Idempotency-Key: order-1-created" \
   -H "Content-Type: application/json" \
   -d '{"aggregateType":"ORDER","aggregateId":"order-1","eventType":"ORDER_CREATED","payload":{"orderId":"order-1","amount":1250}}'
 ```

@@ -77,7 +77,8 @@ class ReliabilityApiServerTest {
         try (Connection connection = dataSource.getConnection();
              Statement statement = connection.createStatement()) {
             statement.execute(
-                "TRUNCATE TABLE outbox_events, event_history, worker_heartbeats"
+                "TRUNCATE TABLE api_idempotency_keys, outbox_events, "
+                    + "event_history, worker_heartbeats"
             );
         }
     }
@@ -97,6 +98,7 @@ class ReliabilityApiServerTest {
         HttpRequest request = HttpRequest.newBuilder()
             .uri(URI.create(baseUrl() + path))
             .header("Content-Type", contentType)
+            .header("Idempotency-Key", java.util.UUID.randomUUID().toString())
             .POST(HttpRequest.BodyPublishers.ofString(body))
             .build();
 
