@@ -156,6 +156,8 @@ services:
       JAVA_MAIN_CLASS: com.lyapunov.api.ReliabilityApiServer
       LYAPUNOV_API_HOST: 0.0.0.0
       LYAPUNOV_API_PORT: 8081
+      # LOCAL DEMO ONLY: override with secrets-backed tokens outside loopback demos.
+      LYAPUNOV_API_TOKENS: ${LYAPUNOV_API_TOKENS:-local-demo-token:local-operator:events:write,events:read,workers:read,chaos:control,dlq:operator,metrics:read}
       LYAPUNOV_JDBC_URL: jdbc:postgresql://postgres:5432/lyapunov
       LYAPUNOV_DB_USER: lyapunov
       LYAPUNOV_DB_PASSWORD: ${POSTGRES_PASSWORD:-password}

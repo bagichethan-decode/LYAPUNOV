@@ -14,15 +14,51 @@ Required environment variables:
 Optional environment variables:
 - LYAPUNOV_API_HOST (default: 127.0.0.1)
 - LYAPUNOV_API_PORT (default: 8081)
+- LYAPUNOV_API_TOKENS or LYAPUNOV_API_TOKEN_FILE (required unless authentication is explicitly disabled)
+- LYAPUNOV_API_AUTH_DISABLED=true (local demo opt-out only; never use for shared deployments)
 
-At startup the server applies the idempotent schema from `docker/init.sql` via `SchemaBootstrap`. The API is unauthenticated in this development milestone. Keep it bound to localhost. Never expose it to public networks.
+At startup the server applies the schema via `SchemaBootstrap` (delegating to the Flyway migration runner). Keep local Compose bound to loopback.
+
+## Authentication and authorization
+
+The Reliability API fails closed. Every route under `/api/` requires a configured token sent as either `Authorization: Bearer <token>` or `X-API-Key: <token>`. Only `GET /health` remains unauthenticated for liveness/readiness probes.
+
+Tokens are configured as semicolon-separated (or newline-separated in a token file) entries of the form:
+
+```text
+<token>:<subject>:<role>[,<role>...]
+```
+
+Supported roles:
+
+| Role | Grants |
+| --- | --- |
+| `events:write` | `POST /api/v1/events` |
+| `events:read` | `GET /api/v1/events/dead` |
+| `workers:read` | `GET /api/v1/workers` |
+| `chaos:control` | Chaos arming, status and clear |
+| `dlq:operator` | Consumer dead-letter inspection, replay and skip |
+| `metrics:read` | API metrics exposition |
+
+Missing or unknown tokens return `401 UNAUTHORIZED` with `WWW-Authenticate: Bearer realm="LYAPUNOV"`; a valid token without the required role returns `403 FORBIDDEN`. Tokens are compared in constant time and recorded by subject in audit trails. Use a secrets manager (never committed `.env` files) to distribute real tokens, and rotate them regularly.
+
+Compose ships a loopback-only demo token (`local-demo-token`) for convenience:
+
+```powershell
+curl -X POST http://127.0.0.1:8081/api/v1/events `
+  -H "Authorization: Bearer local-demo-token" `
+  -H "Content-Type: application/json" `
+  -d '{"aggregateType":"ORDER","aggregateId":"order-1001","eventType":"ORDER_CREATED","payload":{"orderId":"order-1001"}}'
+```
+
+Override `LYAPUNOV_API_TOKENS` with your own tokens before any shared use. The Health API (`/api/v1/health`, port 8080) is for probes only and stays unauthenticated behind loopback or a network policy.
 
 ## Endpoints
 
 ### Health
 GET /health
 
-Returns API and database availability.
+Returns API and database availability (unauthenticated probe).
 
 ### Enqueue event
 POST /api/v1/events
@@ -49,5 +85,5 @@ Returns worker heartbeat information.
 - Persistence uses existing LYAPUNOV repositories.
 - Delivery semantics remain at-least-once.
 - The bundled `consumer` service deduplicates through `consumer_inbox`; any additional consumer must implement its own idempotency.
-- Privileged retry and skip operations are not exposed over HTTP; use `DeadLetterQueueCli`.
-- Authentication and authorization are required before public deployment.
+- Privileged outbox retry/skip operations are local CLI tooling (`DeadLetterQueueCli`); consumer dead-letter operations are exposed over the authenticated REST API and the unified CLI.
+- Authentication and authorization are enforced on all `/api/` routes; TLS and network policies are required before any shared deployment.

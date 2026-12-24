@@ -41,11 +41,26 @@ public final class ReliabilityApiServer implements AutoCloseable {
     private final DataSource dataSource;
     private final OutboxRepository outboxRepository;
     private final WorkerHeartbeatRepository heartbeatRepository;
+    private final ApiAuthPolicy auth;
 
+    /**
+     * Creates a server with authentication disabled. Only for isolated tests
+     * and explicitly opted-in local demos; production callers must pass an
+     * {@link ApiAuthPolicy} built from configured tokens.
+     */
     public ReliabilityApiServer(
         String host,
         int port,
         DataSource dataSource
+    ) throws IOException {
+        this(host, port, dataSource, ApiAuthPolicy.open());
+    }
+
+    public ReliabilityApiServer(
+        String host,
+        int port,
+        DataSource dataSource,
+        ApiAuthPolicy auth
     ) throws IOException {
 
         if (host == null || host.isBlank()) {
@@ -61,6 +76,7 @@ public final class ReliabilityApiServer implements AutoCloseable {
         this.dataSource = dataSource;
         this.outboxRepository = new OutboxRepository(dataSource);
         this.heartbeatRepository = new WorkerHeartbeatRepository(dataSource);
+        this.auth = java.util.Objects.requireNonNull(auth, "auth must not be null");
 
         this.server = HttpServer.create(
             new InetSocketAddress(host, port), 64
@@ -75,8 +91,60 @@ public final class ReliabilityApiServer implements AutoCloseable {
         this.executor = Executors.newFixedThreadPool(8, factory);
         server.setExecutor(executor);
         server.createContext("/health", this::handleHealth);
-        server.createContext("/api/v1/events", this::handleEvents);
-        server.createContext("/api/v1/workers", this::handleWorkers);
+        server.createContext("/api/", this::handleAuthenticated);
+    }
+
+    private void handleAuthenticated(HttpExchange exchange) throws IOException {
+        try {
+            String path = exchange.getRequestURI().getPath();
+            String method = exchange.getRequestMethod();
+
+            if ("/api/v1/events".equals(path)) {
+                require("POST", method, "POST");
+                auth.authorize(exchange, ApiAuthPolicy.EVENTS_WRITE);
+                createEvent(exchange);
+                return;
+            }
+            if ("/api/v1/events/dead".equals(path)) {
+                require("GET", method, "GET");
+                auth.authorize(exchange, ApiAuthPolicy.EVENTS_READ);
+                listDeadEvents(exchange);
+                return;
+            }
+            if ("/api/v1/workers".equals(path)) {
+                require("GET", method, "GET");
+                auth.authorize(exchange, ApiAuthPolicy.WORKERS_READ);
+                handleWorkers(exchange);
+                return;
+            }
+
+            sendError(exchange, 404, "NOT_FOUND",
+                "The requested endpoint does not exist");
+        } catch (ApiAuthException unauthorized) {
+            if (unauthorized.status() == 401) {
+                exchange.getResponseHeaders().set(
+                    "WWW-Authenticate", "Bearer realm=\"LYAPUNOV\""
+                );
+            }
+            sendError(exchange, unauthorized.status(), unauthorized.code(),
+                unauthorized.getMessage());
+        } catch (MethodNotAllowedException notAllowed) {
+            sendMethodNotAllowed(exchange, notAllowed.allowed());
+        } catch (IllegalArgumentException exception) {
+            sendError(exchange, 400, "INVALID_REQUEST", safeMessage(exception));
+        } catch (Exception exception) {
+            sendError(exchange, 500, "INTERNAL_ERROR",
+                "The request could not be completed");
+        } finally {
+            exchange.close();
+        }
+    }
+
+    private static void require(String allowed, String actual, String allowHeader)
+        throws IOException {
+        if (!allowed.equals(actual)) {
+            throw new MethodNotAllowedException(allowHeader);
+        }
     }
 
     public void start() {
@@ -107,42 +175,8 @@ public final class ReliabilityApiServer implements AutoCloseable {
         } catch (Exception exception) {
             sendError(exchange, 503, "DATABASE_UNAVAILABLE",
                 "Database health check failed");
-        }
-    }
-
-    private void handleEvents(HttpExchange exchange) throws IOException {
-        String path = exchange.getRequestURI().getPath();
-
-        try {
-            if ("/api/v1/events".equals(path)) {
-                if (!"POST".equals(exchange.getRequestMethod())) {
-                    sendMethodNotAllowed(exchange, "POST");
-                    return;
-                }
-
-                createEvent(exchange);
-                return;
-            }
-
-            if ("/api/v1/events/dead".equals(path)) {
-                if (!"GET".equals(exchange.getRequestMethod())) {
-                    sendMethodNotAllowed(exchange, "GET");
-                    return;
-                }
-
-                listDeadEvents(exchange);
-                return;
-            }
-
-            sendError(exchange, 404, "NOT_FOUND",
-                "The requested endpoint does not exist");
-
-        } catch (IllegalArgumentException exception) {
-            sendError(exchange, 400, "INVALID_REQUEST",
-                safeMessage(exception));
-        } catch (Exception exception) {
-            sendError(exchange, 500, "INTERNAL_ERROR",
-                "The request could not be completed");
+        } finally {
+            exchange.close();
         }
     }
 
@@ -430,6 +464,18 @@ public final class ReliabilityApiServer implements AutoCloseable {
         }
     }
 
+    private static final class MethodNotAllowedException extends RuntimeException {
+        private final String allowed;
+
+        MethodNotAllowedException(String allowed) {
+            this.allowed = allowed;
+        }
+
+        String allowed() {
+            return allowed;
+        }
+    }
+
     @Override
     public void close() {
         server.stop(1);
@@ -463,11 +509,12 @@ public final class ReliabilityApiServer implements AutoCloseable {
 
         HikariDataSource dataSource = new HikariDataSource(config);
 
+        ApiAuthPolicy auth = ApiAuthPolicy.fromEnvironment();
         ReliabilityApiServer api = null;
 
         try {
             com.lyapunov.schema.SchemaBootstrap.apply(dataSource);
-            api = new ReliabilityApiServer(host, port, dataSource);
+            api = new ReliabilityApiServer(host, port, dataSource, auth);
             api.start();
 
             System.out.println(
@@ -475,10 +522,17 @@ public final class ReliabilityApiServer implements AutoCloseable {
                 host + ":" + api.port()
             );
 
-            System.out.println(
-                "Unauthenticated local development API. " +
-                "Do not expose it to public networks."
-            );
+            if (auth.isAuthDisabled()) {
+                System.out.println(
+                    "WARNING: API authentication explicitly disabled for local demo. "
+                        + "Do not expose it to public networks."
+                );
+            } else {
+                System.out.println(
+                    "API authentication enabled: " + auth.tokenCount()
+                        + " configured token(s); Bearer or X-API-Key required."
+                );
+            }
 
             ReliabilityApiServer runningApi = api;
 

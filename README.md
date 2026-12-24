@@ -140,6 +140,7 @@ curl http://localhost:8081/health
 
 ```bash
 curl -X POST http://localhost:8081/api/v1/events \
+  -H "Authorization: Bearer local-demo-token" \
   -H "Content-Type: application/json" \
   -d '{"aggregateType":"ORDER","aggregateId":"order-1","eventType":"ORDER_CREATED","payload":{"orderId":"order-1","amount":1250}}'
 ```
@@ -332,7 +333,7 @@ LYAPUNOV/
 
 ## Known Limitations
 
-- **Local/demo-only deployment:** the REST APIs are unauthenticated local-development interfaces and are bound to `127.0.0.1` in Compose. Kafka uses plaintext listeners and a documented development database password. Production needs authentication/authorization, secret management, TLS/SASL, replicated durable infrastructure, and operational procedures; see [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md#localdemo-only-deployment-boundary).
+- **Local/demo-only deployment:** the Reliability REST API requires scoped bearer/API-key tokens (fails closed when no tokens are configured), and Compose binds all host ports to `127.0.0.1` with a documented demo token and development database password. Kafka uses plaintext listeners in Compose. Production needs TLS/SASL, secret management, replicated durable infrastructure, and operational procedures; see [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md#localdemo-only-deployment-boundary) and [docs/REST_API.md](docs/REST_API.md#authentication-and-authorization).
 - `POST /api/v1/events` writes only to LYAPUNOV's PostgreSQL database in its own transaction; it cannot atomically include a write to a separate business database. See [docs/INTEGRATING_YOUR_APPLICATION.md](docs/INTEGRATING_YOUR_APPLICATION.md) for the single-transaction integration pattern and its limits.
 - Kafka and PostgreSQL run as single-node containers; this is not a production HA deployment.
 - `ExperimentRunner` is an in-memory simulation and the live verifier checks an observable snapshot. Real faults are injected by `ReliabilityEvidenceCli` / `lyapunov chaos`, not by those two tools.
