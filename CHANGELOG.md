@@ -4,6 +4,10 @@ All notable changes to LYAPUNOV are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-24
+
+Consumer offset-commit correctness and operator dead-letter tooling for the local/demo platform.
+
 ### Added
 
 - Operator CLI `com.lyapunov.cli.ConsumerDeadLetterCli` (`list`, `show`, `replay`, `skip`) for consumer dead letters, with audit fields (`status`, `resolution_operator`, `resolution_reason`, `resolved_at`) and preserved UTF-8 Kafka headers (`record_headers`) in `consumer_dead_letters`. Resolved rows remain in history while reliability metrics count only `OPEN` dead letters. See `docs/DEAD_LETTER_OPERATIONS.md`.
@@ -11,6 +15,16 @@ All notable changes to LYAPUNOV are documented here. The format is based on [Kee
 ### Fixed
 
 - Separated Kafka offset-commit failures from business-processing failures in `KafkaInboxConsumer.processAvailable()`. Commit errors now rewind for redelivery without recording a failed business attempt or dead-lettering inbox work that already committed. Added regression tests asserting no false `consumer_dead_letters` row after single and repeated commit failures, and that commit failures do not consume the business retry budget.
+
+### Changed
+
+- Unified CLI version, Maven build, Dockerfile and distribution artifacts are all `0.1.1`.
+
+### Verification
+
+- Java 21 `clean verify` passes (266 tests, 0 failures, 0 errors) on the release commit.
+- Both real-process evidence harnesses pass with verdict `PASS`; the publish-window report records two Kafka copies, committed offset 2 past both copies, one business effect and one processed inbox row.
+- Shaded jar, ZIP and TAR distributions pass integrity, `--version` (`LYAPUNOV 0.1.1`) and CLI smoke checks against local PostgreSQL with idempotent schema bootstrap.
 
 ## [0.1.0] - 2026-12-22
 

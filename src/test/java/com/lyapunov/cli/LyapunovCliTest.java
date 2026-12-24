@@ -46,8 +46,8 @@ class LyapunovCliTest {
 
         assertEquals(0, exitCode);
         assertTrue(
-            output.toString(StandardCharsets.UTF_8).contains("LYAPUNOV 0.1.0"),
-            "CLI version must match the pom.xml version (0.1.0)"
+            output.toString(StandardCharsets.UTF_8).contains("LYAPUNOV 0.1.1"),
+            "CLI version must match the pom.xml version (0.1.1)"
         );
     }
 

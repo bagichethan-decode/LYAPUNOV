@@ -1,25 +1,25 @@
 {
   "scenario" : "real-process-failure-recovery",
   "verdict" : "PASS",
-  "startedAt" : "2026-12-22T18:21:43.675601800Z",
-  "finishedAt" : "2026-12-22T18:22:04.832981100Z",
-  "elapsedMillis" : 21157,
+  "startedAt" : "2026-12-24T17:06:10.467728700Z",
+  "finishedAt" : "2026-12-24T17:06:32.363966400Z",
+  "elapsedMillis" : 21896,
   "summary" : {
     "scenario" : "real-process failure and recovery",
     "workerId" : "lyapunov-evidence-worker",
-    "topic" : "lyapunov-evidence-537784cc-0e69-493b-8939-307336515e9c",
-    "classpath" : "lyapunov-0.1.0-all.jar",
+    "topic" : "lyapunov-evidence-e09cbaf4-6064-4f06-bbc3-12b7d9d98d78",
+    "classpath" : "lyapunov-0.1.1-all.jar",
     "expectedEvents" : 12
   },
   "metrics" : {
     "injectedRetryEvents" : 3,
-    "maxRetryCount" : 1,
+    "maxRetryCount" : 2,
     "chaosExceptionFingerprints" : 3,
-    "outageRecoveryMillis" : 2007,
-    "restartRecoveryMillis" : 5341,
+    "outageRecoveryMillis" : 2166,
+    "restartRecoveryMillis" : 5428,
     "workerCrashExitCode" : 70,
     "reliability" : true,
-    "outboxRetriesTotal" : 149,
+    "outboxRetriesTotal" : 161,
     "outboxDeadLetters" : 0,
     "consumerDeadLetters" : 0,
     "recoveryCandidates" : 0,
@@ -28,7 +28,7 @@
   "steps" : [ {
     "name" : "worker_start",
     "status" : "PASS",
-    "at" : "2026-12-22T18:21:51.896152300Z",
+    "at" : "2026-12-24T17:06:18.695053400Z",
     "details" : {
       "workerId" : "lyapunov-evidence-worker"
     },
@@ -36,7 +36,7 @@
   }, {
     "name" : "baseline_delivery",
     "status" : "PASS",
-    "at" : "2026-12-22T18:21:53.667011700Z",
+    "at" : "2026-12-24T17:06:20.828698100Z",
     "details" : {
       "expected" : 6,
       "publishedInDatabase" : true,
@@ -46,89 +46,89 @@
   }, {
     "name" : "fault_armed_broker_outage",
     "status" : "PASS",
-    "at" : "2026-12-22T18:21:53.681781700Z",
+    "at" : "2026-12-24T17:06:20.840139700Z",
     "details" : {
+      "expiresAt" : "2026-12-24T17:06:24.829976Z",
+      "commandId" : 73,
       "durationMillis" : 4000,
-      "fault" : "broker_outage",
-      "expiresAt" : "2026-12-22T18:21:57.668031Z",
-      "commandId" : 71
+      "fault" : "broker_outage"
     },
     "note" : "Fault armed through the shared PostgreSQL control channel"
   }, {
     "name" : "fault_injected",
     "status" : "PASS",
-    "at" : "2026-12-22T18:21:55.550225500Z",
+    "at" : "2026-12-24T17:06:22.759268200Z",
     "details" : {
-      "chaosExceptionFingerprints" : 3,
-      "maxRetryCount" : 1,
       "eventsRetried" : 3,
       "fault" : "broker_outage",
-      "expectedRetries" : 3
+      "expectedRetries" : 3,
+      "chaosExceptionFingerprints" : 3,
+      "maxRetryCount" : 2
     },
     "note" : "Application-level broker-failure simulation caused ChaosException failures and persisted retries"
   }, {
     "name" : "fault_recovery",
     "status" : "PASS",
-    "at" : "2026-12-22T18:21:57.206564900Z",
+    "at" : "2026-12-24T17:06:24.517441Z",
     "details" : {
-      "recoveryMillis" : 2007,
       "observedInKafka" : 3,
       "expected" : 3,
-      "publishedInDatabase" : true
+      "publishedInDatabase" : true,
+      "recoveryMillis" : 2166
     },
     "note" : "Events retried and published after the fault was cleared"
   }, {
     "name" : "fault_armed_worker_crash",
     "status" : "PASS",
-    "at" : "2026-12-22T18:21:57.211394100Z",
+    "at" : "2026-12-24T17:06:24.525257700Z",
     "details" : {
+      "expiresAt" : "2026-12-24T17:06:28.517441Z",
+      "commandId" : 74,
       "durationMillis" : 4000,
-      "fault" : "worker_crash",
-      "expiresAt" : "2026-12-22T18:22:01.206565Z",
-      "commandId" : 72
+      "fault" : "worker_crash"
     },
     "note" : "Fault armed through the shared PostgreSQL control channel"
   }, {
     "name" : "process_crash",
     "status" : "PASS",
-    "at" : "2026-12-22T18:21:57.537576300Z",
+    "at" : "2026-12-24T17:06:24.753215800Z",
     "details" : {
-      "exitCode" : 70,
       "heartbeatStopped" : true,
       "expectedExitCode" : 70,
-      "processExited" : true
+      "processExited" : true,
+      "exitCode" : 70
     },
     "note" : "WORKER_CRASH exited the real worker process with the injected code"
   }, {
     "name" : "events_queued_while_process_down",
     "status" : "PASS",
-    "at" : "2026-12-22T18:21:58.606764400Z",
+    "at" : "2026-12-24T17:06:25.835558800Z",
     "details" : {
-      "workerRunning" : false,
       "statuses" : {
-        "1ae417c4-64a1-4bdc-b301-624f5319fb55" : "PENDING",
-        "d0059530-b3ec-4420-9970-6f74d9541eee" : "PENDING",
-        "e909fed5-6165-45e9-9975-3c1cd0ebd276" : "PENDING"
-      }
+        "1e5c0e6c-b10f-4be5-a455-4ab5927eee5c" : "PENDING",
+        "12bf77cd-2ef5-41e6-9b7d-b5d453f06c0d" : "PENDING",
+        "1358cbcf-b93d-40c5-816c-d7f4f5c61280" : "PENDING"
+      },
+      "workerRunning" : false
     },
     "note" : "Events remained safely in PostgreSQL while the worker was down"
   }, {
     "name" : "process_recovery",
     "status" : "PASS",
-    "at" : "2026-12-22T18:22:03.960811400Z",
+    "at" : "2026-12-24T17:06:31.371257700Z",
     "details" : {
       "expected" : 3,
-      "downWindowMillis" : 6423,
+      "downWindowMillis" : 6617,
       "observedInKafka" : 3,
       "workerRestarted" : true,
-      "recoveryMillis" : 5341,
+      "recoveryMillis" : 5428,
       "publishedInDatabase" : true
     },
     "note" : "A fresh worker process drained the events queued while the worker was down"
   }, {
     "name" : "end_to_end_reliability",
     "status" : "PASS",
-    "at" : "2026-12-22T18:22:04.742918200Z",
+    "at" : "2026-12-24T17:06:32.283470500Z",
     "details" : {
       "unexpected" : [ ],
       "missing" : [ ],

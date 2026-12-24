@@ -2,12 +2,12 @@
 LYAPUNOV OUTBOX RELAY WORKER
 ========================================
 Worker ID: lyapunov-publish-window-worker
-Instance ID: d87b2658-8e03-4ba7-be9c-02cf1900eb96
+Instance ID: d7e78de5-f084-43ef-a6dd-c14a29ffa627
 Database: jdbc:postgresql://localhost:5432/lyapunov
 Kafka: localhost:9092
-Topic: lyapunov-publish-window-f63bb6d4-ee28-447f-934f-89abd783d302
+Topic: lyapunov-publish-window-63f69327-5e60-48fc-a736-2414bfb73568
 Batch size: 10
 Max retries: 8
 ========================================
-23:51:33.410 INFO  com.lyapunov.schema.SchemaBootstrap - LYAPUNOV schema verified/applied from /db/init.sql
+22:36:52.522 INFO  com.lyapunov.schema.SchemaBootstrap - LYAPUNOV schema verified/applied from /db/init.sql
 Relay worker started. Press Ctrl+C to stop.

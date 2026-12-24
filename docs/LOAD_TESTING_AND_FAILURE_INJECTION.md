@@ -1,4 +1,4 @@
-﻿# LYAPUNOV load testing and failure injection
+# LYAPUNOV load testing and failure injection
 
 ## Scope
 
@@ -24,14 +24,14 @@ Run the benchmark with the single shaded jar:
 
 ```powershell
 .\mvnw.cmd -q -DskipTests package
-java -cp "target\lyapunov-0.1.0-all.jar" com.lyapunov.benchmark.InboxLoadBenchmark --events 10000 --concurrency 8 --duplicate-rate 0.10 --failure-rate 0
+java -cp "target\lyapunov-0.1.1-all.jar" com.lyapunov.benchmark.InboxLoadBenchmark --events 10000 --concurrency 8 --duplicate-rate 0.10 --failure-rate 0
 ```
 
 Linux/macOS/WSL:
 
 ```bash
 ./mvnw -q -DskipTests package
-java -cp target/lyapunov-0.1.0-all.jar com.lyapunov.benchmark.InboxLoadBenchmark --events 10000 --concurrency 8 --duplicate-rate 0.10 --failure-rate 0
+java -cp target/lyapunov-0.1.1-all.jar com.lyapunov.benchmark.InboxLoadBenchmark --events 10000 --concurrency 8 --duplicate-rate 0.10 --failure-rate 0
 ```
 
 Use Java 21 for representative numbers so measurements match the CI JDK (`.github/workflows/ci.yml`). The committed report and raw runs were regenerated on Java 21.
@@ -39,10 +39,10 @@ Use Java 21 for representative numbers so measurements match the CI JDK (`.githu
 Run a baseline first with `--failure-rate 0`. Then vary one parameter at a time:
 
 ```powershell
-java -cp "target\lyapunov-0.1.0-all.jar" com.lyapunov.benchmark.InboxLoadBenchmark --events 50000 --concurrency 1 --duplicate-rate 0 --failure-rate 0
-java -cp "target\lyapunov-0.1.0-all.jar" com.lyapunov.benchmark.InboxLoadBenchmark --events 50000 --concurrency 4 --duplicate-rate 0 --failure-rate 0
-java -cp "target\lyapunov-0.1.0-all.jar" com.lyapunov.benchmark.InboxLoadBenchmark --events 50000 --concurrency 8 --duplicate-rate 0.10 --failure-rate 0
-java -cp "target\lyapunov-0.1.0-all.jar" com.lyapunov.benchmark.InboxLoadBenchmark --events 50000 --concurrency 8 --duplicate-rate 0.10 --failure-rate 0.02
+java -cp "target\lyapunov-0.1.1-all.jar" com.lyapunov.benchmark.InboxLoadBenchmark --events 50000 --concurrency 1 --duplicate-rate 0 --failure-rate 0
+java -cp "target\lyapunov-0.1.1-all.jar" com.lyapunov.benchmark.InboxLoadBenchmark --events 50000 --concurrency 4 --duplicate-rate 0 --failure-rate 0
+java -cp "target\lyapunov-0.1.1-all.jar" com.lyapunov.benchmark.InboxLoadBenchmark --events 50000 --concurrency 8 --duplicate-rate 0.10 --failure-rate 0
+java -cp "target\lyapunov-0.1.1-all.jar" com.lyapunov.benchmark.InboxLoadBenchmark --events 50000 --concurrency 8 --duplicate-rate 0.10 --failure-rate 0.02
 ```
 
 ## Metrics

@@ -79,7 +79,7 @@ export LYAPUNOV_DB_USER='lyapunov'
 export LYAPUNOV_DB_PASSWORD='password'
 export KAFKA_BOOTSTRAP_SERVERS='localhost:9092'
 
-java -cp target/lyapunov-0.1.0-all.jar \
+java -cp target/lyapunov-0.1.1-all.jar \
   com.lyapunov.sample.SampleOrderCli init
 ```
 
@@ -95,7 +95,7 @@ $env:KAFKA_BOOTSTRAP_SERVERS = 'localhost:9092'
 ### Prove atomic commit and rollback
 
 ```bash
-java -cp target/lyapunov-0.1.0-all.jar \
+java -cp target/lyapunov-0.1.1-all.jar \
   com.lyapunov.sample.SampleOrderCli demo-atomicity
 ```
 
@@ -104,7 +104,7 @@ This creates one committed order + outbox event pair, then intentionally fails b
 ### Create an order and watch it flow through Kafka
 
 ```bash
-java -cp target/lyapunov-0.1.0-all.jar \
+java -cp target/lyapunov-0.1.1-all.jar \
   com.lyapunov.sample.SampleOrderCli create order-sample-1 1250
 ```
 

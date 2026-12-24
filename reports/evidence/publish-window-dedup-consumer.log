@@ -2,14 +2,14 @@
 LYAPUNOV KAFKA INBOX CONSUMER
 ========================================
 Consumer name: lyapunov-publish-window-consumer
-Kafka group: lyapunov-publish-window-verifier-cf12c99b-22be-497f-a85b-46bcf099b143
+Kafka group: lyapunov-publish-window-verifier-1c18629f-ad63-4756-8dba-4bfe0d3e6109
 Database: jdbc:postgresql://localhost:5432/lyapunov
 Kafka: localhost:9092
-Topic: lyapunov-publish-window-f63bb6d4-ee28-447f-934f-89abd783d302
+Topic: lyapunov-publish-window-63f69327-5e60-48fc-a736-2414bfb73568
 Max business attempts: 5
 Max poll records: 10
 Max poll interval (ms): 300000
 ========================================
-23:51:39.520 INFO  com.lyapunov.schema.SchemaBootstrap - LYAPUNOV schema verified/applied from /db/init.sql
+22:37:00.815 INFO  com.lyapunov.schema.SchemaBootstrap - LYAPUNOV schema verified/applied from /db/init.sql
 Inbox consumer started. Press Ctrl+C to stop.
-23:51:42.148 INFO  c.lyapunov.cli.KafkaInboxConsumerCli - Processed 2 Kafka record(s) for consumer=lyapunov-publish-window-consumer
+22:37:05.969 INFO  c.lyapunov.cli.KafkaInboxConsumerCli - Processed 2 Kafka record(s) for consumer=lyapunov-publish-window-consumer

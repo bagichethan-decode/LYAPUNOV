@@ -35,7 +35,7 @@ Use the credentials configured in your local Docker Compose environment. Do not 
 $classpath = "target\classes;" + (Get-Content target\classpath.txt -Raw)
 ```
 
-You can also run either CLI from a shaded release JAR with `java -cp lyapunov-0.1.0-all.jar <main-class> ...`.
+You can also run either CLI from a shaded release JAR with `java -cp lyapunov-0.1.1-all.jar <main-class> ...`.
 
 ---
 
