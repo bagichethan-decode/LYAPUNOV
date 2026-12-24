@@ -1,0 +1,10 @@
+U010__api_idempotency_keys.sql
+U009__chaos_commands.sql
+U008__consumer_processed_events.sql
+U007__consumer_dead_letter_operations.sql
+U006__consumer_dead_letters.sql
+U005__consumer_inbox.sql
+U004__worker_heartbeats.sql
+U003__event_history.sql
+U002__outbox_claim_fencing.sql
+U001__outbox_events.sql

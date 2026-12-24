@@ -25,6 +25,7 @@
         <junit.version>5.10.2</junit.version>
         <testcontainers.version>1.21.4</testcontainers.version>
         <jackson.version>2.17.0</jackson.version>
+        <flyway.version>10.20.1</flyway.version>
     </properties>
 
     <dependencies>
@@ -72,6 +73,17 @@
             <artifactId>picocli</artifactId>
             <version>4.7.6</version>
         </dependency>
+        <!-- Versioned, audited PostgreSQL schema migrations -->
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+            <version>${flyway.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-database-postgresql</artifactId>
+            <version>${flyway.version}</version>
+        </dependency>
         <!-- Testing -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>
@@ -114,15 +126,6 @@
                 <excludes>
                     <exclude>lyapunov-version.properties</exclude>
                 </excludes>
-            </resource>
-            <!-- Package docker/init.sql as /db/init.sql so SchemaBootstrap and
-                 the PostgreSQL container consume the exact same schema file. -->
-            <resource>
-                <directory>docker</directory>
-                <includes>
-                    <include>init.sql</include>
-                </includes>
-                <targetPath>db</targetPath>
             </resource>
         </resources>
         <plugins>

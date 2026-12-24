@@ -1,4 +1,4 @@
--- Mirrors the consumer_dead_letters operator fields in docker/init.sql.
+-- Operator resolution fields and Kafka header preservation for replay.
 ALTER TABLE consumer_dead_letters
     ADD COLUMN IF NOT EXISTS record_headers JSONB;
 ALTER TABLE consumer_dead_letters

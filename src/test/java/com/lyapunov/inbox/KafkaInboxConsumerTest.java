@@ -32,7 +32,6 @@ import org.junit.jupiter.api.Test;
 
 import javax.sql.DataSource;
 import java.lang.reflect.Proxy;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -75,41 +74,10 @@ class KafkaInboxConsumerTest {
         dataSource = source;
         processor = new JdbcInboxProcessor(dataSource);
 
+        SchemaBootstrap.apply(dataSource);
+
         try (Connection connection = dataSource.getConnection();
-             Statement statement = connection.createStatement();
-             InputStream migration =
-                 KafkaInboxConsumerTest.class.getResourceAsStream(
-                     "/db/migration/V007__consumer_inbox.sql"
-                 )) {
-
-            assertNotNull(migration, "Inbox migration must exist");
-
-            statement.execute(
-                new String(
-                    migration.readAllBytes(),
-                    StandardCharsets.UTF_8
-                )
-            );
-
-
-            try (InputStream deadLetterMigration =
-                     KafkaInboxConsumerTest.class.getResourceAsStream(
-                         "/db/migration/V008__consumer_dead_letters.sql"
-                     )) {
-                assertNotNull(deadLetterMigration,
-                    "V008 dead-letter migration must exist");
-
-                String sql = new String(
-                    deadLetterMigration.readAllBytes(),
-                    StandardCharsets.UTF_8
-                );
-
-                if (!sql.isEmpty() && sql.charAt(0) == '\uFEFF') {
-                    sql = sql.substring(1);
-                }
-
-                statement.execute(sql);
-            }
+             Statement statement = connection.createStatement()) {
 
             try (ResultSet result = statement.executeQuery(
                 "SELECT to_regclass('public.consumer_dead_letters')"
@@ -118,11 +86,9 @@ class KafkaInboxConsumerTest {
                 assertEquals(
                     "consumer_dead_letters",
                     result.getString(1),
-                    "V008 must create consumer_dead_letters"
+                    "Flyway migrations must create consumer_dead_letters"
                 );
             }
-
-            SchemaBootstrap.apply(dataSource);
 
             statement.execute("""
                 CREATE TABLE IF NOT EXISTS inbox_test_effects (

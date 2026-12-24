@@ -2,6 +2,7 @@ package com.lyapunov.api;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import com.lyapunov.schema.SchemaBootstrap;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -12,8 +13,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.Statement;
 import java.time.Duration;
@@ -43,13 +42,7 @@ class ReliabilityApiServerTest {
         config.setMaximumPoolSize(5);
 
         dataSource = new HikariDataSource(config);
-
-        String ddl = Files.readString(Path.of("docker", "init.sql"));
-
-        try (Connection connection = dataSource.getConnection();
-             Statement statement = connection.createStatement()) {
-            statement.execute(ddl);
-        }
+        SchemaBootstrap.apply(dataSource);
 
         api = new ReliabilityApiServer("127.0.0.1", 0, dataSource);
         api.start();

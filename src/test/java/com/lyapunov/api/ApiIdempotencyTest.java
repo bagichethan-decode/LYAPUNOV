@@ -3,6 +3,7 @@ package com.lyapunov.api;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import com.lyapunov.schema.SchemaBootstrap;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -13,8 +14,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.Statement;
@@ -50,11 +49,7 @@ class ApiIdempotencyTest {
         config.setPassword(postgres.getPassword());
         config.setMaximumPoolSize(10);
         dataSource = new HikariDataSource(config);
-
-        try (Connection connection = dataSource.getConnection();
-             Statement statement = connection.createStatement()) {
-            statement.execute(Files.readString(Path.of("docker", "init.sql")));
-        }
+        SchemaBootstrap.apply(dataSource);
 
         api = new ReliabilityApiServer("127.0.0.1", 0, dataSource,
             ApiAuthPolicy.of("write-token:tester:events:write,events:read"));

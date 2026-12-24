@@ -6,19 +6,17 @@ last successful publish time, counters, and most recent reported error.
 
 ## Schema
 
-`docker/init.sql` creates `worker_heartbeats`. The `worker_id` is the logical
+Flyway migration `V004__worker_heartbeats.sql` creates `worker_heartbeats`. The `worker_id` is the logical
 worker identity; `instance_id` distinguishes process incarnations. A new
 instance taking over a worker ID updates the row and refreshes the heartbeat.
 Use unique worker IDs when multiple independent replicas should be visible.
 
 ## Apply to an existing database
 
-`docker/init.sql` includes the table for fresh databases. Existing PostgreSQL
-volumes do not rerun initialization scripts, so apply the migration once:
-
-```powershell
-docker exec -i lyapunov-postgres psql -U lyapunov -d lyapunov < docker/migrations/V006__worker_heartbeats.sql
-```
+All LYAPUNOV processes apply pending Flyway migrations at startup, including on
+existing volumes. To upgrade an older pre-Flyway volume explicitly, run
+`SchemaMigrationCli baseline` followed by `SchemaMigrationCli migrate` (see
+[MIGRATIONS.md](MIGRATIONS.md)).
 
 ## CLI
 

@@ -63,7 +63,7 @@ class SampleOrderStoreTest {
     void cleanDatabase() throws Exception {
         try (Connection connection = dataSource.getConnection();
              Statement statement = connection.createStatement()) {
-            statement.execute("TRUNCATE sample_orders, outbox_events, event_history");
+            statement.execute("TRUNCATE api_idempotency_keys, sample_orders, outbox_events, event_history");
         }
     }
 

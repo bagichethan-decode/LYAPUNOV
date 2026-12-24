@@ -1,4 +1,4 @@
--- LYAPUNOV V006: durable worker heartbeat registry
+-- Durable process registry for relay workers.
 CREATE TABLE IF NOT EXISTS worker_heartbeats (
     worker_id VARCHAR(255) PRIMARY KEY,
     instance_id VARCHAR(255) NOT NULL,

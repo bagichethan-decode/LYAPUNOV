@@ -1,5 +1,6 @@
 package com.lyapunov.inbox;
 
+import com.lyapunov.schema.SchemaBootstrap;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -8,8 +9,6 @@ import org.postgresql.ds.PGSimpleDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 
 import javax.sql.DataSource;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -43,51 +42,17 @@ class JdbcInboxProcessorTest {
         source.setPassword(POSTGRES.getPassword());
         dataSource = source;
 
+        SchemaBootstrap.apply(dataSource);
+
         try (Connection connection = dataSource.getConnection();
              Statement statement = connection.createStatement()) {
-
-            try (InputStream migration =
-                     JdbcInboxProcessorTest.class.getResourceAsStream(
-                         "/db/migration/V007__consumer_inbox.sql")) {
-
-                assertNotNull(migration, "V007 inbox migration must exist");
-
-                String sql = new String(
-                    migration.readAllBytes(),
-                    StandardCharsets.UTF_8
-                );
-
-                if (!sql.isEmpty() && sql.charAt(0) == '\uFEFF') {
-                    sql = sql.substring(1);
-                }
-
-                statement.execute(sql);
-            }
-
-            try (InputStream migration =
-                     JdbcInboxProcessorTest.class.getResourceAsStream(
-                         "/db/migration/V008__consumer_dead_letters.sql")) {
-
-                assertNotNull(migration, "V008 dead-letter migration must exist");
-
-                String sql = new String(
-                    migration.readAllBytes(),
-                    StandardCharsets.UTF_8
-                );
-
-                if (!sql.isEmpty() && sql.charAt(0) == '\uFEFF') {
-                    sql = sql.substring(1);
-                }
-
-                statement.execute(sql);
-            }
 
             try (ResultSet result =
                      statement.executeQuery(
                          "SELECT to_regclass('public.consumer_dead_letters')")) {
                 assertTrue(result.next());
                 assertEquals("consumer_dead_letters", result.getString(1),
-                    "V008 must create consumer_dead_letters");
+                    "Flyway migrations must create consumer_dead_letters");
             }
 
             statement.execute("""

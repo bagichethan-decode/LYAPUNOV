@@ -3,14 +3,13 @@ package com.lyapunov.repository;
 import com.lyapunov.model.OutboxEvent;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import com.lyapunov.schema.SchemaBootstrap;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.PostgreSQLContainer;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -37,13 +36,7 @@ class EventHistoryRepositoryTest {
         config.setPassword(postgres.getPassword());
         config.setMaximumPoolSize(4);
         dataSource = new HikariDataSource(config);
-
-        String ddl = Files.readString(Path.of("docker", "init.sql"));
-
-        try (Connection conn = dataSource.getConnection();
-             Statement stmt = conn.createStatement()) {
-            stmt.execute(ddl);
-        }
+        SchemaBootstrap.apply(dataSource);
     }
 
     @AfterAll
@@ -60,7 +53,7 @@ class EventHistoryRepositoryTest {
     void cleanDatabase() throws Exception {
         try (Connection conn = dataSource.getConnection();
              Statement stmt = conn.createStatement()) {
-            stmt.execute("TRUNCATE event_history, outbox_events");
+            stmt.execute("TRUNCATE api_idempotency_keys, event_history, outbox_events");
         }
 
         historyRepository = new EventHistoryRepository(dataSource);

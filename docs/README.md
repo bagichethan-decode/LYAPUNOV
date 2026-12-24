@@ -21,9 +21,11 @@ Start with the [project README](../README.md).
 - [Worker heartbeats](WORKER_HEARTBEATS.md) and [automatic heartbeats](AUTOMATIC_WORKER_HEARTBEATS.md)
 - [Outbox status and observability](OUTBOX_STATUS_AND_OBSERVABILITY.md)
 - [Prometheus worker metrics](PROMETHEUS_WORKER_METRICS.md)
+- [Database migrations](MIGRATIONS.md)
+- [Alert ownership and runbooks](ALERT_RUNBOOKS.md)
 
 ## History
 
 - [Development log](DEVELOPMENT_LOG.md)
 
-The database schema source of truth is [`docker/init.sql`](../docker/init.sql). Migration files mirror schema sections for existing volumes; `SchemaBootstrap` applies the same file at service startup.
+The database schema source of truth is the Flyway migration history under [`src/main/resources/db/migration/`](../src/main/resources/db/migration/); see [MIGRATIONS.md](MIGRATIONS.md) for upgrade, drift validation and rollback.

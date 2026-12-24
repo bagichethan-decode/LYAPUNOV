@@ -6,17 +6,13 @@ import org.junit.jupiter.api.Test;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class SchemaBootstrapTest {
 
@@ -40,9 +36,10 @@ class SchemaBootstrapTest {
     }
 
     @Test
-    void applyingSchemaTwiceIsIdempotentAndCreatesAllTables() throws Exception {
+    void applyingSchemaTwiceUsesFlywayAndCreatesAllTables() throws Exception {
         SchemaBootstrap.apply(dataSource);
         SchemaBootstrap.apply(dataSource);
+        SchemaMigrationRunner.validate(dataSource);
 
         List<String> expectedTables = List.of(
             "outbox_events",
@@ -50,7 +47,11 @@ class SchemaBootstrapTest {
             "worker_heartbeats",
             "consumer_inbox",
             "consumer_dead_letters",
-            "consumer_processed_events"
+            "consumer_processed_events",
+            "chaos_commands",
+            "api_idempotency_keys",
+            "lyapunov_schema_audit",
+            "flyway_schema_history"
         );
 
         try (Connection connection = dataSource.getConnection();
@@ -63,14 +64,20 @@ class SchemaBootstrapTest {
                     assertEquals(
                         table,
                         result.getString(1),
-                        "SchemaBootstrap must create " + table
+                        "Flyway migrations must create " + table
                     );
                 }
             }
 
             try (ResultSet result = statement.executeQuery("""
-                SELECT COUNT(*)
-                FROM information_schema.columns
+                SELECT COUNT(*) FROM flyway_schema_history WHERE success = TRUE
+                """)) {
+                assertTrue(result.next());
+                assertEquals(10, result.getInt(1), "All V001-V010 must be recorded");
+            }
+
+            try (ResultSet result = statement.executeQuery("""
+                SELECT COUNT(*) FROM information_schema.columns
                 WHERE table_name = 'consumer_dead_letters'
                   AND column_name IN (
                       'attempts', 'last_attempt_at', 'record_headers',
@@ -79,32 +86,32 @@ class SchemaBootstrapTest {
                   )
                 """)) {
                 assertTrue(result.next());
-                assertEquals(
-                    7,
-                    result.getInt(1),
-                    "consumer_dead_letters must track durable attempts "
-                        + "and operator resolution"
-                );
+                assertEquals(7, result.getInt(1));
             }
         }
     }
 
     @Test
-    void packagedSchemaIsTheSingleDockerInitFile() throws Exception {
-        String packaged = SchemaBootstrap.loadSchema();
-        String docker = Files.readString(
-            Path.of("docker", "init.sql"),
-            StandardCharsets.UTF_8
-        );
-        if (!docker.isEmpty() && docker.charAt(0) == '\uFEFF') {
-            docker = docker.substring(1);
+    void driftIsDetectedWhenManagedColumnIsDropped() throws Exception {
+        SchemaBootstrap.apply(dataSource);
+        try (Connection connection = dataSource.getConnection();
+             Statement statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE consumer_processed_events DROP COLUMN payload");
         }
-        assertNotNull(packaged);
-        assertTrue(packaged.contains("consumer_processed_events"));
-        assertEquals(
-            docker.replace("\r\n", "\n").trim(),
-            packaged.replace("\r\n", "\n").trim(),
-            "Classpath /db/init.sql must be the docker/init.sql file"
-        );
+        try {
+            List<String> drift = SchemaDriftChecker.detect(dataSource);
+            assertTrue(drift.contains("missing column consumer_processed_events.payload"));
+            assertThrows(IllegalStateException.class,
+                () -> SchemaMigrationRunner.validate(dataSource));
+        } finally {
+            try (Connection connection = dataSource.getConnection();
+                 Statement statement = connection.createStatement()) {
+                statement.execute("""
+                    ALTER TABLE consumer_processed_events
+                        ADD COLUMN IF NOT EXISTS payload TEXT
+                    """);
+            }
+            SchemaMigrationRunner.validate(dataSource);
+        }
     }
 }

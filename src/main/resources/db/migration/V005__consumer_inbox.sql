@@ -7,5 +7,9 @@ CREATE TABLE IF NOT EXISTS consumer_inbox (
     processed_at TIMESTAMPTZ,
     CONSTRAINT pk_consumer_inbox PRIMARY KEY (consumer_name, event_id)
 );
-CREATE INDEX IF NOT EXISTS idx_consumer_inbox_received_at ON consumer_inbox (received_at);
-CREATE INDEX IF NOT EXISTS idx_consumer_inbox_unprocessed ON consumer_inbox (received_at) WHERE processed_at IS NULL;
+
+CREATE INDEX IF NOT EXISTS idx_consumer_inbox_received_at
+    ON consumer_inbox (received_at);
+
+CREATE INDEX IF NOT EXISTS idx_consumer_inbox_unprocessed
+    ON consumer_inbox (received_at) WHERE processed_at IS NULL;

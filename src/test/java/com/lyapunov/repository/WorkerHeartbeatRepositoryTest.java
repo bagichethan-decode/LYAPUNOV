@@ -2,14 +2,13 @@ package com.lyapunov.repository;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import com.lyapunov.schema.SchemaBootstrap;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.PostgreSQLContainer;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.Statement;
 import java.time.Duration;
@@ -31,10 +30,7 @@ class WorkerHeartbeatRepositoryTest {
         config.setUsername(postgres.getUsername());
         config.setPassword(postgres.getPassword());
         dataSource = new HikariDataSource(config);
-        String ddl = Files.readString(Path.of("docker", "init.sql"));
-        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
-            statement.execute(ddl);
-        }
+        SchemaBootstrap.apply(dataSource);
     }
 
     @AfterAll

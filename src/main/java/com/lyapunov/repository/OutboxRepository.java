@@ -48,7 +48,7 @@ public class OutboxRepository {
         String eventType,
         String payload
     ) throws SQLException {
-        return enqueue((UUID) null, aggregateType, aggregateId, eventType, payload);
+        return enqueueInternal(null, aggregateType, aggregateId, eventType, payload);
     }
 
     /**

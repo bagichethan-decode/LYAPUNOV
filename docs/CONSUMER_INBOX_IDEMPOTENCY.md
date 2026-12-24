@@ -69,14 +69,11 @@ deliveries; skip records an audit decision without publishing.
 
 ## Schema
 
-`docker/init.sql` is the single source of truth and includes `consumer_inbox`,
-`consumer_dead_letters` and `consumer_processed_events`. `KafkaInboxConsumerCli`
-applies it idempotently at startup via `SchemaBootstrap`. The matching migration
-files are `V007__consumer_inbox.sql`, `V008__consumer_dead_letters.sql` and
-`V009__consumer_dead_letter_operations.sql`.
-
-`consumer_processed_events` is created by `docker/init.sql` /
-`SchemaBootstrap` (there is no separate versioned migration for it yet).
+Flyway migrations are the single source of truth: `V005__consumer_inbox.sql`,
+`V006__consumer_dead_letters.sql`, `V007__consumer_dead_letter_operations.sql`
+and `V008__consumer_processed_events.sql`. `KafkaInboxConsumerCli` applies
+pending migrations at startup via `SchemaBootstrap` → `SchemaMigrationRunner`
+and verifies there is no schema drift; see [MIGRATIONS.md](MIGRATIONS.md).
 
 Keep the consumer name stable across deployments. Retain inbox rows for at least
 the maximum broker retention, replay, and redelivery horizon. Deleting them

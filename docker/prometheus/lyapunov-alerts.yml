@@ -1,3 +1,5 @@
+# Every alert carries an owner and a runbook reference.
+# See docs/ALERT_RUNBOOKS.md for diagnosis and mitigation steps.
 groups:
   - name: lyapunov-worker-health
     rules:
@@ -6,32 +8,44 @@ groups:
         for: 1m
         labels:
           severity: critical
+          owner: reliability-platform
+          runbook: docs/ALERT_RUNBOOKS.md#lyapunovworkerdown-critical-reliability-platform
         annotations:
           summary: "LYAPUNOV worker is down"
+          description: "No RUNNING worker heartbeat for 1 minute; outbox claims will not be published."
 
       - alert: LyapunovWorkerStale
         expr: lyapunov_worker_stale == 1
         for: 30s
         labels:
           severity: warning
+          owner: reliability-platform
+          runbook: docs/ALERT_RUNBOOKS.md#lyapunovworkerstale-warning-reliability-platform
         annotations:
           summary: "LYAPUNOV worker heartbeat is stale"
+          description: "Heartbeat age exceeds the configured stale threshold; check DB pool and CPU."
 
       - alert: LyapunovWorkerPublishFailures
         expr: increase(lyapunov_worker_failed_total[5m]) > 0
         for: 0m
         labels:
           severity: warning
+          owner: reliability-platform
+          runbook: docs/ALERT_RUNBOOKS.md#lyapunovworkerpublishfailures-warning-reliability-platform
         annotations:
           summary: "LYAPUNOV worker publish failures detected"
+          description: "Worker failed to publish at least one outbox event in the last 5 minutes."
 
       - alert: LyapunovNoRecentSuccessfulPublish
         expr: lyapunov_worker_last_successful_publish_age_seconds > 300
         for: 2m
         labels:
           severity: warning
+          owner: reliability-platform
+          runbook: docs/ALERT_RUNBOOKS.md#lyapunovnorecentsuccessfulpublish-warning-reliability-platform
         annotations:
           summary: "No successful LYAPUNOV publish in the last five minutes"
+          description: "Check for a quiet period or a stalled relay worker."
 
   - name: lyapunov-reliability
     rules:
@@ -40,37 +54,157 @@ groups:
         for: 1m
         labels:
           severity: warning
+          owner: reliability-platform
+          runbook: docs/ALERT_RUNBOOKS.md#lyapunovdeadletterspresent-warning-reliability-platform
         annotations:
           summary: "LYAPUNOV has dead letters requiring operator action"
+          description: "Outbox DEAD or OPEN consumer dead-letter rows need inspection and audited replay/skip."
 
       - alert: LyapunovRetriesDue
         expr: lyapunov_outbox_retries_due > 0
         for: 5m
         labels:
           severity: warning
+          owner: reliability-platform
+          runbook: docs/ALERT_RUNBOOKS.md#lyapunovretriesdue-warning-reliability-platform
         annotations:
           summary: "LYAPUNOV retry backlog is not draining"
+          description: "Retryable events have passed next_attempt_at for 5 minutes."
 
       - alert: LyapunovExpiredClaims
         expr: lyapunov_outbox_expired_claims > 0
         for: 1m
         labels:
           severity: critical
+          owner: reliability-platform
+          runbook: docs/ALERT_RUNBOOKS.md#lyapunovexpiredclaims-critical-reliability-platform
         annotations:
           summary: "LYAPUNOV outbox claims have expired and need recovery"
+          description: "A worker lease expired; confirm a healthy worker reclaims the events."
 
       - alert: LyapunovPublishLatencyHigh
         expr: lyapunov_outbox_oldest_pending_age_seconds > 300
         for: 2m
         labels:
           severity: warning
+          owner: reliability-platform
+          runbook: docs/ALERT_RUNBOOKS.md#lyapunovpublishlatencyhigh-warning-reliability-platform
         annotations:
           summary: "Oldest pending LYAPUNOV event has waited over five minutes"
+          description: "Investigate relay throughput, DB pool saturation and Kafka health."
 
       - alert: LyapunovConsumerInboxUnprocessedHigh
         expr: lyapunov_consumer_inbox_unprocessed > 100
         for: 5m
         labels:
           severity: warning
+          owner: reliability-platform
+          runbook: docs/ALERT_RUNBOOKS.md#lyapunovconsumerinboxunprocessedhigh-warning-reliability-platform
         annotations:
           summary: "LYAPUNOV consumer inbox has unprocessed database rows (not Kafka lag)"
+          description: "Compare with lyapunov_kafka_consumer_lag_max to distinguish DB vs broker lag."
+
+  - name: lyapunov-kafka
+    rules:
+      - alert: LyapunovKafkaBrokersDown
+        expr: lyapunov_kafka_brokers_up < 2
+        for: 2m
+        labels:
+          severity: critical
+          owner: kafka-platform
+          runbook: docs/ALERT_RUNBOOKS.md#lyapunovkafkabrokersdown-critical-kafka-platform
+        annotations:
+          summary: "Fewer than two Kafka brokers are reachable"
+          description: "min.insync.replicas=2 requires at least two healthy brokers."
+
+      - alert: LyapunovKafkaConsumerLagHigh
+        expr: lyapunov_kafka_consumer_lag_max > 1000
+        for: 5m
+        labels:
+          severity: warning
+          owner: kafka-platform
+          runbook: docs/ALERT_RUNBOOKS.md#lyapunovkafkaconsumerlaghigh-warning-kafka-platform--reliability-platform
+        annotations:
+          summary: "Kafka consumer-group lag exceeds 1000 messages"
+          description: "Check consumer pods, DB pool saturation and poison-pill dead letters."
+
+  - name: lyapunov-database
+    rules:
+      - alert: LyapunovDbPoolSaturated
+        expr: (lyapunov_db_pool_active / clamp_min(lyapunov_db_pool_total, 1)) > 0.9 or lyapunov_db_pool_threads_awaiting > 0
+        for: 2m
+        labels:
+          severity: warning
+          owner: data-platform
+          runbook: docs/ALERT_RUNBOOKS.md#lyapunovdbpoolsaturated-warning-data-platform
+        annotations:
+          summary: "LYAPUNOV Hikari connection pool is saturated"
+          description: "Active connections exceed 90% of pool or threads are waiting for a connection."
+
+      - alert: LyapunovPostgresReplicationLagHigh
+        expr: lyapunov_postgres_replication_lag_seconds_max > 30
+        for: 3m
+        labels:
+          severity: warning
+          owner: data-platform
+          runbook: docs/ALERT_RUNBOOKS.md#lyapunovpostgresreplicationlaghighest-warning-data-platform
+        annotations:
+          summary: "PostgreSQL streaming replica lag exceeds 30 seconds"
+          description: "Inspect pg_stat_replication, WAL archiving and replica disk I/O."
+
+      - alert: LyapunovPostgresReplicasMissing
+        expr: lyapunov_postgres_replication_clients < 1
+        for: 2m
+        labels:
+          severity: critical
+          owner: data-platform
+          runbook: docs/ALERT_RUNBOOKS.md#lyapunovpostgresreplicasmissing-critical-data-platform
+        annotations:
+          summary: "No PostgreSQL streaming replicas connected to primary"
+          description: "High availability and PITR standby coverage are degraded."
+
+      - alert: LyapunovPostgresInRecoveryUnexpected
+        expr: lyapunov_postgres_in_recovery == 1
+        for: 1m
+        labels:
+          severity: critical
+          owner: data-platform
+          runbook: docs/ALERT_RUNBOOKS.md#lyapunovpostgresinrecoveryunexpected-critical-data-platform
+        annotations:
+          summary: "Write endpoint is connected to a PostgreSQL standby"
+          description: "Check lyapunov-postgres-primary Service selector and promotion state."
+
+  - name: lyapunov-api
+    rules:
+      - alert: LyapunovApiErrorRateHigh
+        expr: sum(rate(lyapunov_api_requests_total{status_class="5xx"}[5m])) / clamp_min(sum(rate(lyapunov_api_requests_total[5m])), 0.001) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+          owner: reliability-platform
+          runbook: docs/ALERT_RUNBOOKS.md#lyapunovapierrorratehigh-critical-reliability-platform
+        annotations:
+          summary: "Reliability API 5xx rate exceeds 5%"
+          description: "Inspect API logs, DB pool saturation and recent deployments."
+
+      - alert: LyapunovApiAuthFailuresHigh
+        expr: increase(lyapunov_api_auth_failures_total[5m]) > 50
+        for: 2m
+        labels:
+          severity: warning
+          owner: reliability-platform
+          runbook: docs/ALERT_RUNBOOKS.md#lyapunovapiauthfailureshigh-warning-reliability-platform
+        annotations:
+          summary: "Elevated Reliability API authentication failures"
+          description: "Possible token rotation mismatch, misconfigured client or credential probing."
+
+      - alert: LyapunovApiLatencyHigh
+        expr: histogram_quantile(0.95, sum by (le) (rate(lyapunov_api_request_duration_seconds_bucket[5m]))) > 2
+        for: 5m
+        labels:
+          severity: warning
+          owner: reliability-platform
+          runbook: docs/ALERT_RUNBOOKS.md#lyapunovapilatencyhigh-warning-reliability-platform
+        annotations:
+          summary: "Reliability API 95th percentile latency exceeds 2 seconds"
+          description: "Check DB pool saturation, query latency and pod CPU throttling."

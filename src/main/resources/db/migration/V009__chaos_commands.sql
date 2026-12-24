@@ -1,6 +1,4 @@
--- Mirrors the chaos_commands section of docker/init.sql for deployments that
--- manage schema through migrations. SchemaBootstrap also applies it directly.
-
+-- Cross-process application-level chaos control channel.
 CREATE TABLE IF NOT EXISTS chaos_commands (
     id BIGSERIAL PRIMARY KEY,
     fault VARCHAR(64) NOT NULL,
@@ -12,5 +10,4 @@ CREATE TABLE IF NOT EXISTS chaos_commands (
 );
 
 CREATE INDEX IF NOT EXISTS idx_chaos_commands_active
-    ON chaos_commands (expires_at DESC)
-    WHERE cleared_at IS NULL;
+    ON chaos_commands (expires_at DESC) WHERE cleared_at IS NULL;

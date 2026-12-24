@@ -1,3 +1,4 @@
+-- Terminal consumer failures and bounded business-attempt counters.
 CREATE TABLE IF NOT EXISTS consumer_dead_letters (
     id BIGSERIAL PRIMARY KEY,
     consumer_name VARCHAR(200) NOT NULL,

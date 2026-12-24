@@ -93,7 +93,7 @@ class RelayWorkerIntegrationTest {
         try (Connection connection = dataSource.getConnection();
              Statement statement = connection.createStatement()) {
             statement.execute(
-                "TRUNCATE event_history, outbox_events, worker_heartbeats"
+                "TRUNCATE api_idempotency_keys, event_history, outbox_events, worker_heartbeats"
             );
         }
         topic = createTopic();

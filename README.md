@@ -61,7 +61,7 @@ flowchart TD
 
 | Service | Host port | Description |
 | --- | --- | --- |
-| `postgres` | 5432 | PostgreSQL 16; schema initialized from `docker/init.sql` |
+| `postgres` | 5432 | PostgreSQL 16; schema managed by Flyway migrations on service startup |
 | `kafka` | 9092 | Apache Kafka 3.7 (KRaft) |
 | `api` | 127.0.0.1:8080 | Health/readiness API (`/api/v1/health`, `/api/v1/health/ready`) |
 | `reliability-api` | 127.0.0.1:8081 | Event creation, dead-event listing, worker listing |
@@ -79,7 +79,7 @@ See [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md) for the full service and co
 4. **Retries:** failed publications increment `retry_count` and are rescheduled with exponential backoff. After `LYAPUNOV_WORKER_MAX_RETRIES` the event becomes `DEAD` and blocks later sequence numbers for that aggregate until an operator retries or skips it.
 5. **Consumption:** `KafkaInboxConsumerCli` reads record headers, inserts `(consumer_name, event_id)` into `consumer_inbox`, writes the projection to `consumer_processed_events` on the same JDBC connection, and commits the Kafka offset only after the database transaction commits. Duplicate deliveries are detected and skipped.
 6. **Poison pills:** malformed records are dead-lettered immediately. Business failures increment a durable attempt counter in `consumer_dead_letters`; after `LYAPUNOV_CONSUMER_MAX_BUSINESS_ATTEMPTS` the offset is committed so the partition can continue.
-7. **Schema:** `docker/init.sql` is the single source of truth. Services also apply it idempotently at startup (`SchemaBootstrap`), so existing Docker volumes pick up new tables without being recreated.
+7. **Schema:** versioned Flyway migrations (`V001`–`V010` in `src/main/resources/db/migration/`) are the single source of truth. Services apply pending migrations at startup (`SchemaBootstrap` → `SchemaMigrationRunner`) under an advisory lock and verify schema drift; see [MIGRATIONS.md](docs/MIGRATIONS.md).
 8. **Verification:** `ReliabilityVerifier` compares `outbox_events` against live Kafka headers and exits non-zero on missing, duplicate, unexpected, or out-of-order events. `ExperimentRunner` is a separate deterministic in-memory simulator.
 
 ## Fault Verification: Three Modes and Publish-Window Evidence
@@ -277,8 +277,6 @@ LYAPUNOV/
 ├── docker/
 │   ├── grafana/                 # provisioned datasource + worker/reliability dashboards
 │   ├── prometheus/              # scrape config + alert rules
-│   ├── migrations/              # V006 worker heartbeats
-│   └── init.sql                 # single-source schema (also packaged on classpath)
 ├── docs/                        # component, API, operations and development docs
 ├── reports/
 │   ├── evidence/                # committed real-process and benchmark evidence
@@ -303,11 +301,12 @@ LYAPUNOV/
 │   ├── model/
 │   ├── repository/              # outbox, history, heartbeat repositories
 │   ├── sample/                  # Single-transaction application integration example
-│   ├── schema/                  # SchemaBootstrap
+│   ├── schema/                  # Flyway migration runner, drift checker and CLI
 │   ├── verifier/                # live verifier + simulation harness
 │   └── worker/                  # relay worker + Kafka publisher
 ├── src/main/resources/
-│   ├── db/migration/            # V007–V009 (mirror init.sql sections)
+│   ├── db/migration/            # V001–V010 Flyway migrations
+│   ├── db/rollback/             # U001–U010 reviewed down scripts
 │   ├── logback.xml
 │   └── lyapunov-version.properties
 ├── src/test/                    # unit + Testcontainers integration tests

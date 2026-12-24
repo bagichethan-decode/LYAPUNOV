@@ -2,6 +2,7 @@ package com.lyapunov.api;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import com.lyapunov.schema.SchemaBootstrap;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -11,8 +12,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.Statement;
 import java.time.Duration;
@@ -41,11 +40,7 @@ class ReliabilityApiServerAuthTest {
         config.setPassword(postgres.getPassword());
         config.setMaximumPoolSize(5);
         dataSource = new HikariDataSource(config);
-
-        try (Connection connection = dataSource.getConnection();
-             Statement statement = connection.createStatement()) {
-            statement.execute(Files.readString(Path.of("docker", "init.sql")));
-        }
+        SchemaBootstrap.apply(dataSource);
 
         ApiAuthPolicy policy = ApiAuthPolicy.of(
             "write-token:writer:events:write,events:read,workers:read",

@@ -25,22 +25,18 @@ The `api`, `reliability-api` and `worker` containers publish their ports on
 
 ## Database schema
 
-`docker/init.sql` is the single source of truth for the schema:
-
-- PostgreSQL runs it automatically when the `pgdata` volume is first created
-  (mounted at `/docker-entrypoint-initdb.d/init.sql`).
-- Maven also packages the same file as `/db/init.sql` on the application
-  classpath. `worker`, `consumer`, `reliability-api` and `ReliabilityVerifier`
-  run `SchemaBootstrap.apply(...)` at startup, which executes the idempotent DDL
-  inside a transaction guarded by a PostgreSQL advisory lock. Existing volumes
-  therefore receive new tables/columns without deleting data.
+`src/main/resources/db/migration/V001__*.sql` … `V010__*.sql` are the single
+source of truth for the schema, managed by Flyway. All LYAPUNOV entry points
+call `SchemaBootstrap.apply(...)` → `SchemaMigrationRunner.migrate(...)` at
+startup under a PostgreSQL advisory lock, so fresh Docker volumes and existing
+volumes converge on the same audited schema without deleting data. Existing
+pre-Flyway volumes are upgraded by running `SchemaMigrationCli baseline` once
+before `migrate`; see [MIGRATIONS.md](MIGRATIONS.md).
 
 Tables: `outbox_events`, `event_history`, `worker_heartbeats`,
-`consumer_inbox`, `consumer_dead_letters`, `consumer_processed_events`.
-
-Migration files remain under `docker/migrations/` and
-`src/main/resources/db/migration/` for reference and are covered by tests; their
-contents mirror the corresponding sections of `docker/init.sql`.
+`consumer_inbox`, `consumer_dead_letters`, `consumer_processed_events`,
+`chaos_commands`, `api_idempotency_keys`, `lyapunov_schema_audit` and
+`flyway_schema_history`.
 
 ## Configuration
 
