@@ -21,6 +21,13 @@ import java.util.UUID;
 
 /**
  * Handles outbox polling and state transitions using PostgreSQL row locking.
+ *
+ * <p><b>SDK boundary:</b> an {@code enqueue(Connection, ...)} call makes the
+ * caller's database writes and the outbox row atomic only when both use the
+ * same PostgreSQL database and transaction. External side effects (HTTP calls,
+ * email, payments, other databases) cannot participate in that transaction;
+ * consumers must use deterministic idempotency keys and a durable side-effect
+ * ledger. See {@code docs/INTEGRATING_YOUR_APPLICATION.md}.
  */
 public class OutboxRepository {
 

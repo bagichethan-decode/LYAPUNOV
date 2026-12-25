@@ -61,6 +61,66 @@ The complete implementation is in [`src/main/java/com/lyapunov/sample/SampleOrde
 
 The bundled `lyapunov-consumer` inserts `(consumer_name, event_id)` into `consumer_inbox` and writes `consumer_processed_events` inside the same JDBC transaction, then commits the Kafka offset. Delivery from Kafka remains **at-least-once**; deduplication is per `(consumer_name, event_id)` in PostgreSQL. Any additional consumer you write must implement its own idempotency — LYAPUNOV does not make arbitrary external side effects exactly-once.
 
+## External side effects at the SDK boundary (read before production use)
+
+LYAPUNOV's SDK boundary is **database transactions plus Kafka headers**. `OutboxRepository.enqueue(connection, ...)` makes *your database row + outbox row* atomic; `JdbcInboxProcessor.process(...)` makes *your inbox row + database projection* atomic. Neither can include a write to an external system in the same transaction:
+
+| Side effect | Inside LYAPUNOV's transaction? | What you must do |
+| --- | --- | --- |
+| PostgreSQL rows in the same database | **Yes** | Write on the `Connection` passed to `OutboxRepository.enqueue` or `InboxWork.execute`. |
+| Publishing to LYAPUNOV's Kafka topic | **Eventually, at-least-once** | Relay worker retries with lease fencing; consumers must deduplicate. |
+| HTTP webhook, REST call to another service | **No** | Use a provider idempotency key derived from `(consumerName, eventId)` plus a local side-effect ledger. |
+| Email / SMS / push notification | **No** | Deduplicate on a deterministic message ID; accept or explicitly tolerate duplicate delivery. |
+| Payment charge, refund, ledger transfer | **No** | Require provider idempotency key, persist `UNKNOWN` on timeout, reconcile by provider transaction ID before retrying. |
+| File upload, object storage, third-party queue | **No** | Use deterministic object/key names and a local completion record; verify before re-uploading. |
+
+### Required pattern for non-transactional side effects
+
+Treat each consumed event as an **intent with a stable identity** (`consumer_name` + `lyapunov-event-id` header). Never call an external API directly inside `InboxWork.execute` without a durable ledger and an idempotency key:
+
+1. **Record the intent locally first.** In the same transaction as `consumer_inbox`, insert a row into your own `side_effect_ledger` table with a unique key `(consumer_name, event_id)`, status `PENDING`, and the deterministic `idempotency_key` you will send to the provider. Commit the inbox + ledger rows together.
+2. **Call the provider with that idempotency key outside the DB transaction.** For example, send `Idempotency-Key: <sha256(consumerName + ":" + eventId)>` on a webhook or `X-Idempotency-Key` on a payment API. Use a bounded timeout.
+3. **Persist the outcome.** On success, update the ledger to `SUCCEEDED` with the provider's transaction/message ID. On a definitive rejection, update to `FAILED` with the error. On timeout or network uncertainty, record `UNKNOWN` — **do not blindly retry** a payment or non-idempotent call without first checking the provider by its idempotency key or transaction ID.
+4. **Retry safely.** Because the ledger row is unique per `(consumer_name, event_id)`, Kafka redelivery cannot start a second independent attempt. A crashed worker leaves the row `PENDING` or `UNKNOWN`; a sweeper resumes or reconciles it.
+5. **Dead-letter and compensate.** After the configured attempt budget, `KafkaInboxConsumer` records the record in `consumer_dead_letters` (preserving all original headers, including `lyapunov-correlation-id`). Operators inspect, replay or skip via the authenticated REST API (`docs/DEAD_LETTER_OPERATIONS.md`). If a non-idempotent side effect may have occurred, compensate (refund/recall) rather than replay blindly.
+
+Illustrative ledger schema and provider call:
+
+```sql
+CREATE TABLE side_effect_ledger (
+    consumer_name     TEXT NOT NULL,
+    event_id          UUID NOT NULL,
+    idempotency_key   TEXT NOT NULL,
+    status            TEXT NOT NULL CHECK (status IN ('PENDING','UNKNOWN','SUCCEEDED','FAILED')),
+    provider_ref      TEXT,
+    last_error        TEXT,
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (consumer_name, event_id)
+);
+```
+
+```java
+// Inside InboxWork.execute(connection, record): only the local ledger + projection.
+String key = sha256Hex(consumerName + ":" + eventId);
+try (PreparedStatement stmt = connection.prepareStatement("""
+        INSERT INTO side_effect_ledger (consumer_name, event_id, idempotency_key, status)
+        VALUES (?, ?, ?, 'PENDING')
+        ON CONFLICT (consumer_name, event_id) DO NOTHING
+        """)) {
+    stmt.setString(1, consumerName);
+    stmt.setObject(2, eventId);
+    stmt.setString(3, key);
+    stmt.executeUpdate();
+}
+
+// Outside the transaction (after inbox commit): call the provider with `key`.
+// Then update side_effect_ledger with SUCCEEDED / FAILED / UNKNOWN + provider_ref.
+```
+
+**Boundary summary:** LYAPUNOV gives you *atomic DB writes* and *at-least-once event delivery with deduplicated DB projections*. It deliberately does **not** promise exactly-once external side effects. Provider-level idempotency plus a caller-owned side-effect ledger is the only honest way to achieve that property.
+
+For HTTP request tracing across this boundary, see [DISTRIBUTED_TRACING.md](DISTRIBUTED_TRACING.md): `X-Correlation-Id` flows into `lyapunov-correlation-id` on Kafka records, so your side-effect ledger and provider logs can carry the same identifier.
+
 ## Run the end-to-end sample locally
 
 Start the local demo stack first (see [INSTALLATION.md](INSTALLATION.md)):
@@ -134,4 +194,4 @@ docker compose run --rm --no-deps \
 
 ## Local/demo-only scope
 
-The Compose stack uses a development database password, unauthenticated HTTP APIs, plaintext single-node Kafka, and loopback-only host port bindings. It is intended for local development and reliability experiments only. See [KNOWN_LIMITATIONS](../README.md#known-limitations) and [INFRASTRUCTURE.md](INFRASTRUCTURE.md) before considering any deployment beyond localhost.
+The default Compose stack uses a development database password, a loopback-only demo API token, plaintext single-node Kafka, and loopback-only host port bindings. It is intended for local development and reliability experiments only. For hardened deployment patterns (TLS/SASL, secrets, replication, backups, network policies, resource limits), see [PRODUCTION_DEPLOYMENT.md](PRODUCTION_DEPLOYMENT.md); see also [KNOWN_LIMITATIONS](../README.md#known-limitations) and [INFRASTRUCTURE.md](INFRASTRUCTURE.md).

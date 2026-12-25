@@ -8,8 +8,10 @@ Start with the [project README](../README.md).
 - [Release and packaging](RELEASE_AND_PACKAGING.md) — artifact contents, verification and release steps
 - [Infrastructure](INFRASTRUCTURE.md) — Compose services and configuration
 - [Health checks and readiness](HEALTH_CHECKS_AND_READINESS.md)
-- [Integrating your application](INTEGRATING_YOUR_APPLICATION.md) — integration boundary and single-transaction example
+- [Integrating your application](INTEGRATING_YOUR_APPLICATION.md) — integration boundary, single-transaction example and external side-effect guidance
+- [Hardened deployment reference](PRODUCTION_DEPLOYMENT.md) — replication, backups, restore, TLS/SASL, secrets, network policies and rolling deployments
 - [REST API](REST_API.md)
+- [Distributed tracing and correlation IDs](DISTRIBUTED_TRACING.md)
 - [Consumer inbox, idempotency and dead letters](CONSUMER_INBOX_IDEMPOTENCY.md)
 - [Dead-letter queue operations](DEAD_LETTER_OPERATIONS.md)
 
