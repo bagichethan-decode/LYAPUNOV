@@ -1,5 +1,6 @@
 package com.lyapunov.metrics;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.function.Function;
@@ -15,6 +16,17 @@ public final class ReliabilityMetricsFormatter {
      * @return Prometheus text exposition 0.0.4
      */
     public String format(ReliabilityMetricsSnapshot snapshot) {
+        return format(snapshot, null, null);
+    }
+
+    /**
+     * Renders reliability, operational (Kafka/DB/replication/pool) and API metrics.
+     */
+    public String format(
+        ReliabilityMetricsSnapshot snapshot,
+        OperationalMetricsSnapshot operational,
+        ApiMetrics apiMetrics
+    ) {
         Objects.requireNonNull(snapshot, "snapshot must not be null");
         validateNonNegative(snapshot);
 
@@ -80,7 +92,84 @@ public final class ReliabilityMetricsFormatter {
             s -> decimal(s.snapshotAt().getEpochSecond()),
             snapshot);
 
+        if (operational != null) {
+            appendOperational(out, operational);
+        }
+        if (apiMetrics != null) {
+            out.append(apiMetrics.renderPrometheus());
+        }
+
         return out.toString();
+    }
+
+    private static void appendOperational(StringBuilder out, OperationalMetricsSnapshot op) {
+        metric(out, "lyapunov_kafka_up",
+            "Whether the Kafka admin client could reach the configured cluster.", "gauge",
+            op.kafkaAvailable() ? "1" : "0");
+        metric(out, "lyapunov_kafka_brokers_up",
+            "Number of Kafka brokers visible to the admin client.", "gauge",
+            Integer.toString(op.kafkaBrokersUp()));
+        metric(out, "lyapunov_kafka_consumer_lag_max",
+            "Maximum committed-offset lag across monitored consumer-group partitions.", "gauge",
+            Long.toString(op.kafkaConsumerLagMax()));
+        metric(out, "lyapunov_kafka_consumer_lag_sum",
+            "Sum committed-offset lag across monitored consumer-group partitions.", "gauge",
+            Long.toString(op.kafkaConsumerLagSum()));
+
+        out.append("# HELP lyapunov_kafka_consumer_lag Kafka committed-offset lag per consumer group, topic and partition.\n");
+        out.append("# TYPE lyapunov_kafka_consumer_lag gauge\n");
+        for (KafkaLagSample sample : op.kafkaLag()) {
+            out.append("lyapunov_kafka_consumer_lag{group=\"").append(escape(sample.consumerGroup()))
+                .append("\",topic=\"").append(escape(sample.topic()))
+                .append("\",partition=\"").append(sample.partition())
+                .append("\"} ").append(sample.lag()).append('\n');
+        }
+
+        metric(out, "lyapunov_postgres_in_recovery",
+            "Whether the connected PostgreSQL instance is in recovery (standby).", "gauge",
+            op.postgresInRecovery() ? "1" : "0");
+        metric(out, "lyapunov_postgres_replication_clients",
+            "Number of streaming replication clients visible on the primary.", "gauge",
+            Integer.toString(op.postgresReplicationClients()));
+        metric(out, "lyapunov_postgres_replication_lag_seconds_max",
+            "Maximum write/flush/replay lag across connected replication clients.", "gauge",
+            decimal(op.postgresReplicationLagSecondsMax()));
+
+        out.append("# HELP lyapunov_postgres_replication_lag_seconds Replication lag seconds per standby application.\n");
+        out.append("# TYPE lyapunov_postgres_replication_lag_seconds gauge\n");
+        for (ReplicationSample sample : op.postgresReplication()) {
+            out.append("lyapunov_postgres_replication_lag_seconds{application_name=\"")
+                .append(escape(sample.applicationName()))
+                .append("\",state=\"").append(escape(sample.state()))
+                .append("\"} ").append(decimal(sample.lagSeconds())).append('\n');
+        }
+
+        metric(out, "lyapunov_db_pool_active",
+            "Active HikariCP connections for this process.", "gauge",
+            Integer.toString(op.dbPoolActive()));
+        metric(out, "lyapunov_db_pool_idle",
+            "Idle HikariCP connections for this process.", "gauge",
+            Integer.toString(op.dbPoolIdle()));
+        metric(out, "lyapunov_db_pool_total",
+            "Total HikariCP connections for this process.", "gauge",
+            Integer.toString(op.dbPoolTotal()));
+        metric(out, "lyapunov_db_pool_threads_awaiting",
+            "Threads awaiting a HikariCP connection for this process.", "gauge",
+            Integer.toString(op.dbPoolThreadsAwaiting()));
+        metric(out, "lyapunov_operational_snapshot_timestamp_seconds",
+            "Unix timestamp when operational metrics were collected.", "gauge",
+            decimal(op.collectedAt().getEpochSecond()));
+    }
+
+    private static void metric(StringBuilder out, String name, String help, String type, String value) {
+        out.append("# HELP ").append(name).append(' ').append(help).append('\n');
+        out.append("# TYPE ").append(name).append(' ').append(type).append('\n');
+        out.append(name).append(' ').append(value).append('\n');
+    }
+
+    private static String escape(String value) {
+        if (value == null) return "";
+        return value.replace("\\", "\\\\").replace("\n", "\\n").replace("\"", "\\\"");
     }
 
     private static void gauge(

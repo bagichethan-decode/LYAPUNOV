@@ -1,6 +1,8 @@
 package com.lyapunov.cli;
 
 import com.lyapunov.config.Env;
+import com.lyapunov.metrics.OperationalMetricsCollector;
+import com.lyapunov.metrics.OperationalMetricsSnapshot;
 import com.lyapunov.metrics.ReliabilityMetricsFormatter;
 import com.lyapunov.metrics.ReliabilityMetricsSnapshot;
 import com.lyapunov.repository.ReliabilityMetricsRepository;
@@ -51,7 +53,13 @@ public final class ReliabilityMetricsCli {
         try (HikariDataSource dataSource = new HikariDataSource(config)) {
             ReliabilityMetricsSnapshot snapshot =
                 new ReliabilityMetricsRepository(dataSource).snapshot();
-            exposition = new ReliabilityMetricsFormatter().format(snapshot);
+            OperationalMetricsSnapshot operational = new OperationalMetricsCollector(
+                dataSource,
+                Env.get("KAFKA_BOOTSTRAP_SERVERS", ""),
+                Env.get("LYAPUNOV_CONSUMER_GROUP_ID", "lyapunov-consumer"),
+                Env.get("LYAPUNOV_KAFKA_TOPIC", "lyapunov.events")
+            ).collect();
+            exposition = new ReliabilityMetricsFormatter().format(snapshot, operational, null);
         }
 
         if (output == null) {

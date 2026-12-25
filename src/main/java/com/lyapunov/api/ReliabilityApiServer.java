@@ -7,8 +7,13 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import com.lyapunov.metrics.ApiMetrics;
+import com.lyapunov.metrics.OperationalMetricsCollector;
+import com.lyapunov.metrics.ReliabilityMetricsFormatter;
+import com.lyapunov.metrics.ReliabilityMetricsSnapshot;
 import com.lyapunov.model.OutboxEvent;
 import com.lyapunov.repository.OutboxRepository;
+import com.lyapunov.repository.ReliabilityMetricsRepository;
 import com.lyapunov.repository.WorkerHeartbeat;
 import com.lyapunov.repository.WorkerHeartbeatRepository;
 
@@ -41,10 +46,13 @@ public final class ReliabilityApiServer implements AutoCloseable {
     private final DataSource dataSource;
     private final OutboxRepository outboxRepository;
     private final WorkerHeartbeatRepository heartbeatRepository;
+    private final ReliabilityMetricsRepository reliabilityMetricsRepository;
     private final ApiAuthPolicy auth;
     private final ApiIdempotencyStore idempotencyStore;
     private final ConsumerDeadLetterApi consumerDeadLetterApi;
     private final ChaosApi chaosApi;
+    private final ApiMetrics apiMetrics = new ApiMetrics();
+    private final OperationalMetricsCollector operationalMetricsCollector;
 
     /**
      * Creates a server with authentication disabled. Only for isolated tests
@@ -92,10 +100,17 @@ public final class ReliabilityApiServer implements AutoCloseable {
         this.dataSource = dataSource;
         this.outboxRepository = new OutboxRepository(dataSource);
         this.heartbeatRepository = new WorkerHeartbeatRepository(dataSource);
+        this.reliabilityMetricsRepository = new ReliabilityMetricsRepository(dataSource);
         this.auth = java.util.Objects.requireNonNull(auth, "auth must not be null");
         this.idempotencyStore = new ApiIdempotencyStore(dataSource);
         this.consumerDeadLetterApi = new ConsumerDeadLetterApi(dataSource, dlqProducer);
         this.chaosApi = new ChaosApi(dataSource);
+        this.operationalMetricsCollector = new OperationalMetricsCollector(
+            dataSource,
+            com.lyapunov.config.Env.get("KAFKA_BOOTSTRAP_SERVERS", ""),
+            com.lyapunov.config.Env.get("LYAPUNOV_CONSUMER_GROUP_ID", "lyapunov-consumer"),
+            com.lyapunov.config.Env.get("LYAPUNOV_KAFKA_TOPIC", "lyapunov.events")
+        );
 
         this.server = HttpServer.create(
             new InetSocketAddress(host, port), 64
@@ -110,51 +125,55 @@ public final class ReliabilityApiServer implements AutoCloseable {
         this.executor = Executors.newFixedThreadPool(8, factory);
         server.setExecutor(executor);
         server.createContext("/health", this::handleHealth);
+        server.createContext("/metrics", this::handleMetrics);
         server.createContext("/api/", this::handleAuthenticated);
     }
 
     private void handleAuthenticated(HttpExchange exchange) throws IOException {
+        long start = System.nanoTime();
+        String method = exchange.getRequestMethod();
+        String route = normalizeRoute(exchange.getRequestURI().getPath());
+        int status = 500;
         try {
             String path = exchange.getRequestURI().getPath();
-            String method = exchange.getRequestMethod();
 
             if ("/api/v1/events".equals(path)) {
                 require("POST", method, "POST");
-                auth.authorize(exchange, ApiAuthPolicy.EVENTS_WRITE);
-                createEvent(exchange);
+                authorize(exchange, ApiAuthPolicy.EVENTS_WRITE);
+                status = 202; // createEvent sends actual status; updated below via wrapper
+                status = createEvent(exchange);
                 return;
             }
             if ("/api/v1/events/dead".equals(path)) {
                 require("GET", method, "GET");
-                auth.authorize(exchange, ApiAuthPolicy.EVENTS_READ);
-                listDeadEvents(exchange);
+                authorize(exchange, ApiAuthPolicy.EVENTS_READ);
+                status = listDeadEvents(exchange);
                 return;
             }
             if ("/api/v1/workers".equals(path)) {
                 require("GET", method, "GET");
-                auth.authorize(exchange, ApiAuthPolicy.WORKERS_READ);
-                handleWorkers(exchange);
+                authorize(exchange, ApiAuthPolicy.WORKERS_READ);
+                status = handleWorkers(exchange);
                 return;
             }
             if ("/api/v1/chaos".equals(path)) {
-                ApiPrincipal principal = auth.authorize(
-                    exchange, ApiAuthPolicy.CHAOS_CONTROL
-                );
-                chaosApi.handle(exchange, path, principal);
+                ApiPrincipal principal = authorize(exchange, ApiAuthPolicy.CHAOS_CONTROL);
+                status = chaosApi.handle(exchange, path, principal);
                 return;
             }
             if (path.equals("/api/v1/consumer-dead-letters")
                 || path.startsWith("/api/v1/consumer-dead-letters/")) {
-                ApiPrincipal principal = auth.authorize(
-                    exchange, ApiAuthPolicy.DLQ_OPERATOR
-                );
-                consumerDeadLetterApi.handle(exchange, path, principal);
+                ApiPrincipal principal = authorize(exchange, ApiAuthPolicy.DLQ_OPERATOR);
+                status = consumerDeadLetterApi.handle(exchange, path, principal);
                 return;
             }
 
+            status = 404;
             sendError(exchange, 404, "NOT_FOUND",
                 "The requested endpoint does not exist");
         } catch (ApiAuthException unauthorized) {
+            apiMetrics.recordAuthFailure();
+            status = unauthorized.status();
             if (unauthorized.status() == 401) {
                 exchange.getResponseHeaders().set(
                     "WWW-Authenticate", "Bearer realm=\"LYAPUNOV\""
@@ -163,19 +182,35 @@ public final class ReliabilityApiServer implements AutoCloseable {
             sendError(exchange, unauthorized.status(), unauthorized.code(),
                 unauthorized.getMessage());
         } catch (MethodNotAllowedException notAllowed) {
+            status = 405;
             sendMethodNotAllowed(exchange, notAllowed.allowed());
         } catch (ApiIdempotencyStore.IdempotencyConflictException conflict) {
+            status = 409;
             sendError(exchange, 409, "IDEMPOTENCY_CONFLICT", safeMessage(conflict));
         } catch (IllegalStateException conflict) {
+            status = 409;
             sendError(exchange, 409, "CONFLICT", safeMessage(conflict));
         } catch (IllegalArgumentException exception) {
+            status = 400;
             sendError(exchange, 400, "INVALID_REQUEST", safeMessage(exception));
         } catch (Exception exception) {
+            status = 500;
             sendError(exchange, 500, "INTERNAL_ERROR",
                 "The request could not be completed");
         } finally {
+            apiMetrics.record(method, route, status, (System.nanoTime() - start) / 1_000_000);
             exchange.close();
         }
+    }
+
+    private ApiPrincipal authorize(HttpExchange exchange, String role) {
+        return auth.authorize(exchange, role);
+    }
+
+    private static String normalizeRoute(String path) {
+        if (path == null) return "unknown";
+        if (path.startsWith("/api/v1/consumer-dead-letters/")) return "/api/v1/consumer-dead-letters/{id}";
+        return path;
     }
 
     private static void require(String allowed, String actual, String allowHeader)
@@ -194,31 +229,78 @@ public final class ReliabilityApiServer implements AutoCloseable {
     }
 
     private void handleHealth(HttpExchange exchange) throws IOException {
+        long start = System.nanoTime();
+        int status = 503;
         try {
             if (!"GET".equals(exchange.getRequestMethod())) {
+                status = 405;
                 sendMethodNotAllowed(exchange, "GET");
                 return;
             }
 
             try (Connection connection = dataSource.getConnection()) {
                 boolean healthy = connection.isValid(3);
-
+                status = healthy ? 200 : 503;
                 ObjectNode response = JSON.createObjectNode();
                 response.put("service", "LYAPUNOV");
                 response.put("status", healthy ? "UP" : "DEGRADED");
                 response.put("database", healthy ? "UP" : "DOWN");
-
-                sendJson(exchange, healthy ? 200 : 503, response);
+                sendJson(exchange, status, response);
             }
         } catch (Exception exception) {
+            status = 503;
             sendError(exchange, 503, "DATABASE_UNAVAILABLE",
                 "Database health check failed");
         } finally {
+            apiMetrics.record(exchange.getRequestMethod(), "/health", status,
+                (System.nanoTime() - start) / 1_000_000);
             exchange.close();
         }
     }
 
-    private void createEvent(HttpExchange exchange) throws Exception {
+    private void handleMetrics(HttpExchange exchange) throws IOException {
+        long start = System.nanoTime();
+        int status = 500;
+        try {
+            if (!"GET".equals(exchange.getRequestMethod())) {
+                status = 405;
+                sendMethodNotAllowed(exchange, "GET");
+                return;
+            }
+            authorize(exchange, ApiAuthPolicy.METRICS_READ);
+            ReliabilityMetricsSnapshot snapshot = reliabilityMetricsRepository.snapshot();
+            var operational = operationalMetricsCollector.collect();
+            String body = new ReliabilityMetricsFormatter().format(snapshot, operational, apiMetrics);
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
+            exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+            exchange.getResponseHeaders().set("Cache-Control", "no-store");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (var output = exchange.getResponseBody()) {
+                output.write(bytes);
+            }
+            status = 200;
+        } catch (ApiAuthException unauthorized) {
+            apiMetrics.recordAuthFailure();
+            status = unauthorized.status();
+            if (unauthorized.status() == 401) {
+                exchange.getResponseHeaders().set("WWW-Authenticate", "Bearer realm=\"LYAPUNOV\"");
+            }
+            sendError(exchange, unauthorized.status(), unauthorized.code(), unauthorized.getMessage());
+        } catch (MethodNotAllowedException notAllowed) {
+            status = 405;
+            sendMethodNotAllowed(exchange, notAllowed.allowed());
+        } catch (Exception exception) {
+            status = 500;
+            sendError(exchange, 500, "METRICS_UNAVAILABLE", "Could not collect metrics");
+        } finally {
+            apiMetrics.record(exchange.getRequestMethod(), "/metrics", status,
+                (System.nanoTime() - start) / 1_000_000);
+            exchange.close();
+        }
+    }
+
+    private int createEvent(HttpExchange exchange) throws Exception {
         String idempotencyKey = requiredIdempotencyKey(
             exchange.getRequestHeaders().getFirst("Idempotency-Key")
         );
@@ -271,7 +353,7 @@ public final class ReliabilityApiServer implements AutoCloseable {
         exchange.getResponseHeaders().set(
             "Idempotency-Replayed", Boolean.toString(result.replayed())
         );
-        sendJson(exchange, result.status(), result.body());
+        return sendJson(exchange, result.status(), result.body());
     }
 
     private static String requiredIdempotencyKey(String value) {
@@ -312,7 +394,7 @@ public final class ReliabilityApiServer implements AutoCloseable {
         }
     }
 
-    private void listDeadEvents(HttpExchange exchange) throws Exception {
+    private int listDeadEvents(HttpExchange exchange) throws Exception {
         Map<String, String> query = parseQuery(
             exchange.getRequestURI().getRawQuery()
         );
@@ -337,14 +419,13 @@ public final class ReliabilityApiServer implements AutoCloseable {
 
         response.set("events", JSON.valueToTree(events));
 
-        sendJson(exchange, 200, response);
+        return sendJson(exchange, 200, response);
     }
 
-    private void handleWorkers(HttpExchange exchange) throws IOException {
-        try {
+    private int handleWorkers(HttpExchange exchange) throws Exception {
             if (!"GET".equals(exchange.getRequestMethod())) {
                 sendMethodNotAllowed(exchange, "GET");
-                return;
+                return 405;
             }
 
             List<WorkerHeartbeat> workers =
@@ -383,12 +464,7 @@ public final class ReliabilityApiServer implements AutoCloseable {
             response.put("count", workers.size());
             response.set("workers", workerNodes);
 
-            sendJson(exchange, 200, response);
-
-        } catch (Exception exception) {
-            sendError(exchange, 500, "WORKER_STATUS_UNAVAILABLE",
-                "Could not retrieve worker status");
-        }
+            return sendJson(exchange, 200, response);
     }
 
     static JsonNode readJson(HttpExchange exchange) throws IOException {
@@ -507,16 +583,16 @@ public final class ReliabilityApiServer implements AutoCloseable {
         return message == null ? "Invalid request" : message;
     }
 
-    private static void sendMethodNotAllowed(
+    private static int sendMethodNotAllowed(
         HttpExchange exchange,
         String allowed
     ) throws IOException {
         exchange.getResponseHeaders().set("Allow", allowed);
-        sendError(exchange, 405, "METHOD_NOT_ALLOWED",
+        return sendError(exchange, 405, "METHOD_NOT_ALLOWED",
             "Allowed method: " + allowed);
     }
 
-    static void sendError(
+    static int sendError(
         HttpExchange exchange,
         int status,
         String code,
@@ -525,10 +601,10 @@ public final class ReliabilityApiServer implements AutoCloseable {
         ObjectNode response = JSON.createObjectNode();
         response.put("error", code);
         response.put("message", message);
-        sendJson(exchange, status, response);
+        return sendJson(exchange, status, response);
     }
 
-    static void sendJson(
+    static int sendJson(
         HttpExchange exchange,
         int status,
         Object body
@@ -550,6 +626,7 @@ public final class ReliabilityApiServer implements AutoCloseable {
         try (var output = exchange.getResponseBody()) {
             output.write(bytes);
         }
+        return status;
     }
 
     static final class MethodNotAllowedException extends RuntimeException {

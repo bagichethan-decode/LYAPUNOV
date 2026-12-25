@@ -2,6 +2,9 @@ package com.lyapunov.repository;
 
 import com.lyapunov.metrics.ReliabilityMetricsSnapshot;
 
+import com.zaxxer.hikari.HikariDataSource;
+import com.zaxxer.hikari.HikariPoolMXBean;
+
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;

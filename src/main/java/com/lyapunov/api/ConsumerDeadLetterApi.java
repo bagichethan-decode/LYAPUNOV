@@ -50,7 +50,7 @@ final class ConsumerDeadLetterApi {
         this.injectedProducer = injectedProducer;
     }
 
-    void handle(
+    int handle(
         com.sun.net.httpserver.HttpExchange exchange,
         String path,
         ApiPrincipal principal
@@ -59,16 +59,12 @@ final class ConsumerDeadLetterApi {
             if (!"GET".equals(exchange.getRequestMethod())) {
                 throw new ReliabilityApiServer.MethodNotAllowedException("GET");
             }
-            list(exchange);
-            return;
+            return list(exchange);
         }
 
         Matcher matcher = ITEM_PATH.matcher(path);
         if (!matcher.matches()) {
-            ReliabilityApiServer.sendError(
-                exchange, 404, "NOT_FOUND", "The requested endpoint does not exist"
-            );
-            return;
+            return ReliabilityApiServer.sendError(exchange, 404, "NOT_FOUND", "The requested endpoint does not exist");
         }
 
         long id = Long.parseLong(matcher.group(1));
@@ -78,8 +74,7 @@ final class ConsumerDeadLetterApi {
             if (!"GET".equals(exchange.getRequestMethod())) {
                 throw new ReliabilityApiServer.MethodNotAllowedException("GET");
             }
-            show(exchange, id);
-            return;
+            return show(exchange, id);
         }
 
         if (!"POST".equals(exchange.getRequestMethod())) {
@@ -92,13 +87,12 @@ final class ConsumerDeadLetterApi {
         String operator = principal.subject();
 
         if ("replay".equals(action)) {
-            replay(exchange, id, operator, reason);
-        } else {
-            skip(exchange, id, operator, reason);
+            return replay(exchange, id, operator, reason);
         }
+        return skip(exchange, id, operator, reason);
     }
 
-    private void list(com.sun.net.httpserver.HttpExchange exchange)
+    private int list(com.sun.net.httpserver.HttpExchange exchange)
         throws Exception {
         Map<String, String> query = ReliabilityApiServer.parseQuery(
             exchange.getRequestURI().getRawQuery()
@@ -141,24 +135,19 @@ final class ConsumerDeadLetterApi {
         response.put("offset", offset);
         response.put("count", rows.size());
         response.set("items", items);
-        ReliabilityApiServer.sendJson(exchange, 200, response);
+        return ReliabilityApiServer.sendJson(exchange, 200, response);
     }
 
-    private void show(com.sun.net.httpserver.HttpExchange exchange, long id)
+    private int show(com.sun.net.httpserver.HttpExchange exchange, long id)
         throws Exception {
         var row = repository.findById(id);
         if (row.isEmpty()) {
-            ReliabilityApiServer.sendError(
-                exchange, 404, "NOT_FOUND", "No consumer dead letter with id=" + id
-            );
-            return;
+            return ReliabilityApiServer.sendError(exchange, 404, "NOT_FOUND", "No consumer dead letter with id=" + id);
         }
-        ReliabilityApiServer.sendJson(
-            exchange, 200, ConsumerDeadLetterCli.toJson(row.get())
-        );
+        return ReliabilityApiServer.sendJson(exchange, 200, ConsumerDeadLetterCli.toJson(row.get()));
     }
 
-    private void replay(
+    private int replay(
         com.sun.net.httpserver.HttpExchange exchange,
         long id,
         String operator,
@@ -183,10 +172,10 @@ final class ConsumerDeadLetterApi {
                     + "inbox deduplication protects against duplicate effects"
             );
         }
-        ReliabilityApiServer.sendJson(exchange, 200, response);
+        return ReliabilityApiServer.sendJson(exchange, 200, response);
     }
 
-    private void skip(
+    private int skip(
         com.sun.net.httpserver.HttpExchange exchange,
         long id,
         String operator,
@@ -201,7 +190,7 @@ final class ConsumerDeadLetterApi {
         response.put("consumerName", letter.consumerName());
         response.put("status", letter.status().name());
         response.put("resolutionOperator", letter.resolutionOperator());
-        ReliabilityApiServer.sendJson(exchange, 200, response);
+        return ReliabilityApiServer.sendJson(exchange, 200, response);
     }
 
     private synchronized KafkaProducer<String, String> producer() {

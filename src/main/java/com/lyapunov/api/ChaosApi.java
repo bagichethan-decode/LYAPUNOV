@@ -29,25 +29,22 @@ final class ChaosApi {
         this.repository = new ChaosCommandRepository(dataSource);
     }
 
-    void handle(
+    int handle(
         com.sun.net.httpserver.HttpExchange exchange,
         String path,
         ApiPrincipal principal
     ) throws Exception {
         if (!"/api/v1/chaos".equals(path)) {
-            ReliabilityApiServer.sendError(
-                exchange, 404, "NOT_FOUND", "The requested endpoint does not exist"
-            );
-            return;
+            return ReliabilityApiServer.sendError(exchange, 404, "NOT_FOUND", "The requested endpoint does not exist");
         }
 
         String method = exchange.getRequestMethod();
         if ("GET".equals(method)) {
-            list(exchange);
+            return list(exchange);
         } else if ("POST".equals(method)) {
-            arm(exchange, principal);
+            return arm(exchange, principal);
         } else if ("DELETE".equals(method)) {
-            clear(exchange);
+            return clear(exchange);
         } else {
             throw new ReliabilityApiServer.MethodNotAllowedException(
                 "GET, POST, DELETE"
@@ -55,7 +52,7 @@ final class ChaosApi {
         }
     }
 
-    private void list(com.sun.net.httpserver.HttpExchange exchange)
+    private int list(com.sun.net.httpserver.HttpExchange exchange)
         throws Exception {
         Map<String, String> query = ReliabilityApiServer.parseQuery(
             exchange.getRequestURI().getRawQuery()
@@ -75,10 +72,10 @@ final class ChaosApi {
         ObjectNode response = JSON.createObjectNode();
         response.put("count", commands.size());
         response.set("commands", items);
-        ReliabilityApiServer.sendJson(exchange, 200, response);
+        return ReliabilityApiServer.sendJson(exchange, 200, response);
     }
 
-    private void arm(
+    private int arm(
         com.sun.net.httpserver.HttpExchange exchange,
         ApiPrincipal principal
     ) throws Exception {
@@ -123,14 +120,14 @@ final class ChaosApi {
         );
         ObjectNode response = ConsumerDeadLetterApi.commandJson(command);
         response.put("requestedBy", requestedBy);
-        ReliabilityApiServer.sendJson(exchange, 201, response);
+        return ReliabilityApiServer.sendJson(exchange, 201, response);
     }
 
-    private void clear(com.sun.net.httpserver.HttpExchange exchange)
+    private int clear(com.sun.net.httpserver.HttpExchange exchange)
         throws Exception {
         int cleared = repository.clear();
         ObjectNode response = JSON.createObjectNode();
         response.put("cleared", cleared);
-        ReliabilityApiServer.sendJson(exchange, 200, response);
+        return ReliabilityApiServer.sendJson(exchange, 200, response);
     }
 }
