@@ -75,7 +75,7 @@ Every `/api/` response echoes the effective ID in `X-Correlation-Id`. It is stor
 
 Optional JSON field `eventId` accepts a caller-supplied UUID.
 
-The `Idempotency-Key` and the outbox row are written in the same PostgreSQL transaction under a transaction-scoped advisory lock. Retrying the same key with an equivalent request (ignoring JSON key order and whitespace) returns the original `201` response with `Idempotency-Replayed: true` and creates no duplicate event. Reusing the key with a different body, or reusing an `eventId`, returns `409 IDEMPOTENCY_CONFLICT`.
+The `Idempotency-Key` is scoped by `(principal, scope, idempotency_key)` (Flyway `V012`) and written in the same PostgreSQL transaction as the outbox row under a transaction-scoped advisory lock. Two different authenticated principals can therefore reuse the same key without colliding or receiving each other's replay response. Retrying the same key as the same principal with an equivalent request (ignoring JSON key order and whitespace) returns the original `201` response with `Idempotency-Replayed: true` and creates no duplicate event. Reusing the key with a different body, or reusing an `eventId`, returns `409 IDEMPOTENCY_CONFLICT`.
 
 The unified CLI sends a fresh key automatically, or accepts `--idempotency-key` and `--event-id`:
 

@@ -53,10 +53,10 @@ class SchemaMigrationRunnerTest {
     @Test
     void rollbackAppliesReviewedDownScriptsAndUpdatesHistory() throws Exception {
         SchemaMigrationRunner.migrate(dataSource);
-        assertEquals(11, appliedVersions().size());
+        assertEquals(12, appliedVersions().size());
 
         List<String> applied = SchemaMigrationRunner.rollbackTo(dataSource, "008", true);
-        assertEquals(List.of("U011", "U010", "U009"), applied);
+        assertEquals(List.of("U012", "U011", "U010", "U009"), applied);
         assertEquals(8, appliedVersions().size());
         assertTrue(tableExists("api_idempotency_keys") == null);
         assertTrue(tableExists("chaos_commands") == null);
@@ -65,7 +65,7 @@ class SchemaMigrationRunnerTest {
         // Re-applying migrations upgrades cleanly and records an audited deployment.
         SchemaMigrationRunner.migrate(dataSource);
         SchemaMigrationRunner.validate(dataSource);
-        assertEquals(11, appliedVersions().size());
+        assertEquals(12, appliedVersions().size());
         assertNotNull(tableExists("api_idempotency_keys"));
         try (Connection connection = dataSource.getConnection();
              Statement statement = connection.createStatement();
@@ -75,7 +75,7 @@ class SchemaMigrationRunnerTest {
              )) {
             assertTrue(result.next());
             assertEquals("migrate", result.getString(1));
-            assertEquals("011", result.getString(2));
+            assertEquals("012", result.getString(2));
         }
     }
 
@@ -116,7 +116,7 @@ class SchemaMigrationRunnerTest {
             assertTrue(result.next());
             assertEquals(1, result.getInt(1), "Baseline upgrade must preserve existing data");
         }
-        assertEquals(11, appliedVersions().size());
+        assertEquals(12, appliedVersions().size());
     }
 
     private List<String> appliedVersions() throws Exception {

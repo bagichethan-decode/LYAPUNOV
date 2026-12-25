@@ -73,7 +73,7 @@ class SchemaBootstrapTest {
                 SELECT COUNT(*) FROM flyway_schema_history WHERE success = TRUE
                 """)) {
                 assertTrue(result.next());
-                assertEquals(11, result.getInt(1), "All V001-V011 must be recorded");
+                assertEquals(12, result.getInt(1), "All V001-V012 must be recorded");
             }
 
             try (ResultSet result = statement.executeQuery("""

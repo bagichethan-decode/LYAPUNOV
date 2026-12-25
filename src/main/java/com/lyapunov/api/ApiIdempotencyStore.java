@@ -21,9 +21,12 @@ import java.util.UUID;
  * Makes {@code POST /api/v1/events} retry-safe by recording the idempotency key
  * and the resulting response in the same PostgreSQL transaction as the outbox row.
  *
- * <p>Concurrent retries of the same key are serialized by a transaction-scoped
- * advisory lock. Replaying an identical request returns the original response;
- * reusing a key with a different request body is rejected as a conflict.
+ * <p>Keys are scoped to the authenticated principal, the route scope and the
+ * caller-supplied key. Concurrent retries of the same tuple are serialized by a
+ * transaction-scoped advisory lock. Replaying an identical request returns the
+ * original response; reusing a key with a different request body is rejected as
+ * a conflict. Different principals can safely reuse the same key without
+ * observing or overwriting each other's responses.
  */
 public final class ApiIdempotencyStore {
 
@@ -37,7 +40,7 @@ public final class ApiIdempotencyStore {
     private static final String SELECT_SQL = """
         SELECT request_hash, response_status, response_body
         FROM api_idempotency_keys
-        WHERE idempotency_key = ? AND scope = ?
+        WHERE principal = ? AND scope = ? AND idempotency_key = ?
         """;
 
     private static final String INSERT_SQL = """
@@ -81,7 +84,7 @@ public final class ApiIdempotencyStore {
 
             try {
                 try (PreparedStatement lock = connection.prepareStatement(LOCK_SQL)) {
-                    lock.setString(1, scope + ":" + key);
+                    lock.setString(1, principal + ":" + scope + ":" + key);
                     lock.execute();
                 }
 
@@ -89,8 +92,9 @@ public final class ApiIdempotencyStore {
                 int existingStatus;
                 ObjectNode existingBody;
                 try (PreparedStatement select = connection.prepareStatement(SELECT_SQL)) {
-                    select.setString(1, key);
+                    select.setString(1, principal);
                     select.setString(2, scope);
+                    select.setString(3, key);
                     try (ResultSet rs = select.executeQuery()) {
                         if (rs.next()) {
                             existingHash = rs.getString("request_hash");

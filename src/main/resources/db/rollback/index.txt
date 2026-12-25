@@ -1,3 +1,4 @@
+U012__principal_scoped_idempotency.sql
 U011__correlation_ids.sql
 U010__api_idempotency_keys.sql
 U009__chaos_commands.sql

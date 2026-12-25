@@ -52,7 +52,10 @@ class ApiIdempotencyTest {
         SchemaBootstrap.apply(dataSource);
 
         api = new ReliabilityApiServer("127.0.0.1", 0, dataSource,
-            ApiAuthPolicy.of("write-token:tester:events:write,events:read"));
+            ApiAuthPolicy.of(
+                "write-token:tester:events:write,events:read",
+                "bob-token:bob-tester:events:write,events:read"
+            ));
         api.start();
 
         client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
@@ -82,9 +85,14 @@ class ApiIdempotencyTest {
     }
 
     private HttpResponse<String> post(String key, String body) throws Exception {
+        return postAs("write-token", key, body);
+    }
+
+    private HttpResponse<String> postAs(String token, String key, String body)
+        throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder()
             .uri(URI.create(baseUrl() + "/api/v1/events"))
-            .header("Authorization", "Bearer write-token")
+            .header("Authorization", "Bearer " + token)
             .header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString(body));
         if (key != null) {
@@ -225,5 +233,64 @@ class ApiIdempotencyTest {
                 .distinct().count());
         }
         assertEquals(1, outboxCount());
+    }
+
+    @Test
+    void idempotencyKeysAreIsolatedBetweenPrincipals() throws Exception {
+        String sharedKey = "shared-" + UUID.randomUUID();
+
+        HttpResponse<String> aliceFirst = postAs("write-token", sharedKey, BODY);
+        HttpResponse<String> bobFirst = postAs("bob-token", sharedKey, DIFFERENT_BODY);
+
+        assertEquals(201, aliceFirst.statusCode());
+        assertEquals("false",
+            aliceFirst.headers().firstValue("Idempotency-Replayed").orElse(""));
+        assertEquals(201, bobFirst.statusCode());
+        assertEquals("false",
+            bobFirst.headers().firstValue("Idempotency-Replayed").orElse(""));
+        assertNotEquals(aliceFirst.body(), bobFirst.body());
+
+        HttpResponse<String> aliceReplay = postAs("write-token", sharedKey, BODY);
+        HttpResponse<String> bobReplay = postAs("bob-token", sharedKey, DIFFERENT_BODY);
+        assertEquals(201, aliceReplay.statusCode());
+        assertEquals(aliceFirst.body(), aliceReplay.body());
+        assertEquals("true",
+            aliceReplay.headers().firstValue("Idempotency-Replayed").orElse(""));
+        assertEquals(201, bobReplay.statusCode());
+        assertEquals(bobFirst.body(), bobReplay.body());
+        assertEquals("true",
+            bobReplay.headers().firstValue("Idempotency-Replayed").orElse(""));
+
+        // A conflict for one principal must not poison the other principal's key.
+        HttpResponse<String> aliceConflict =
+            postAs("write-token", sharedKey, DIFFERENT_BODY);
+        assertEquals(409, aliceConflict.statusCode());
+        assertEquals(201, postAs("bob-token", sharedKey, DIFFERENT_BODY).statusCode());
+        assertEquals(2, outboxCount());
+    }
+
+    @Test
+    void concurrentIdenticalKeysFromDifferentPrincipalsCreateOneEventEach()
+        throws Exception {
+        String sharedKey = "concurrent-principals-" + UUID.randomUUID();
+        try (var executor = Executors.newFixedThreadPool(4)) {
+            List<Callable<HttpResponse<String>>> calls = List.of(
+                () -> postAs("write-token", sharedKey, BODY),
+                () -> postAs("write-token", sharedKey, BODY),
+                () -> postAs("bob-token", sharedKey, BODY),
+                () -> postAs("bob-token", sharedKey, BODY)
+            );
+            List<String> aliceBodies = new ArrayList<>();
+            List<String> bobBodies = new ArrayList<>();
+            for (int i = 0; i < calls.size(); i++) {
+                HttpResponse<String> response = executor.submit(calls.get(i)).get();
+                assertEquals(201, response.statusCode());
+                (i < 2 ? aliceBodies : bobBodies).add(response.body());
+            }
+            assertEquals(1, aliceBodies.stream().distinct().count());
+            assertEquals(1, bobBodies.stream().distinct().count());
+            assertNotEquals(aliceBodies.get(0), bobBodies.get(0));
+        }
+        assertEquals(2, outboxCount());
     }
 }
