@@ -57,9 +57,10 @@ public class EventHistoryRepository {
                 event_type,
                 action,
                 worker_id,
-                details
+                details,
+                correlation_id
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?)
         """;
 
         try (PreparedStatement stmt = connection.prepareStatement(sql)) {
@@ -77,6 +78,7 @@ public class EventHistoryRepository {
             }
 
             stmt.setString(8, details == null ? "{}" : details);
+            stmt.setString(9, event.correlationId());
             stmt.executeUpdate();
         }
     }

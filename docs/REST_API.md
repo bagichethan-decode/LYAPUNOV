@@ -48,6 +48,7 @@ Compose ships a loopback-only demo token (`local-demo-token`) for convenience:
 curl -X POST http://127.0.0.1:8081/api/v1/events `
   -H "Authorization: Bearer local-demo-token" `
   -H "Idempotency-Key: 0a1b2c3d-order-1001-created" `
+  -H "X-Correlation-Id: order-1001-trace-001" `
   -H "Content-Type: application/json" `
   -d '{"aggregateType":"ORDER","aggregateId":"order-1001","eventType":"ORDER_CREATED","payload":{"orderId":"order-1001"}}'
 ```
@@ -68,6 +69,9 @@ Headers:
 - `Authorization: Bearer <token>` or `X-API-Key: <token>` (required, `events:write`)
 - `Idempotency-Key: <key>` (required, 1–255 printable ASCII characters)
 - `Content-Type: application/json` (required)
+- `X-Correlation-Id: <id>` (optional; ASCII letters, digits, `-`, `_`, `.`, `:`, max 128 characters. Generated as a UUID when absent or invalid.)
+
+Every `/api/` response echoes the effective ID in `X-Correlation-Id`. It is stored in `correlation_id` on `outbox_events` and `event_history` and published as the `lyapunov-correlation-id` Kafka header so an event can be traced to `consumer_inbox` and `consumer_processed_events`. See [DISTRIBUTED_TRACING.md](DISTRIBUTED_TRACING.md).
 
 Optional JSON field `eventId` accepts a caller-supplied UUID.
 

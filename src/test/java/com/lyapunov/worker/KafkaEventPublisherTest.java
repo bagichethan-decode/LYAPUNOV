@@ -17,6 +17,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -46,6 +47,37 @@ class KafkaEventPublisherTest {
         assertEquals("Order", header(record, "lyapunov-aggregate-type"));
         assertEquals("order-42", header(record, "lyapunov-aggregate-id"));
         assertEquals("7", header(record, "lyapunov-sequence"));
+        assertNull(record.headers().lastHeader("lyapunov-correlation-id"));
+    }
+
+    @Test
+    void publishesCorrelationHeaderWhenEventHasCorrelationId() throws Exception {
+        MockProducer<String, String> producer = mockProducer();
+        KafkaEventPublisher publisher =
+            new KafkaEventPublisher(producer, "lyapunov.events");
+        Instant now = Instant.now();
+        OutboxEvent event = new OutboxEvent(
+            UUID.randomUUID(),
+            "Order",
+            "order-42",
+            7,
+            "ORDER_CREATED",
+            "{\"orderId\":\"order-42\"}",
+            EventStatus.CLAIMED,
+            0,
+            "test-worker",
+            UUID.randomUUID(),
+            now.plusSeconds(30),
+            now,
+            now,
+            "order-42-trace-001"
+        );
+
+        publisher.publish(event);
+
+        assertEquals(1, producer.history().size());
+        assertEquals("order-42-trace-001",
+            header(producer.history().get(0), "lyapunov-correlation-id"));
     }
 
     @Test

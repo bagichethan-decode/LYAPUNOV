@@ -15,8 +15,8 @@ import java.util.UUID;
 /** PostgreSQL inbox: deduplication and business writes commit atomically. */
 public final class JdbcInboxProcessor {
     private static final String INSERT_SQL = """
-            INSERT INTO consumer_inbox (consumer_name, event_id, event_type, received_at)
-            VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+            INSERT INTO consumer_inbox (consumer_name, event_id, event_type, received_at, correlation_id)
+            VALUES (?, ?, ?, CURRENT_TIMESTAMP, ?)
             ON CONFLICT (consumer_name, event_id) DO NOTHING
             """;
     private static final String MARK_SQL = """
@@ -65,6 +65,11 @@ public final class JdbcInboxProcessor {
 
     /** Returns DUPLICATE without running work when this consumer already committed the event. */
     public InboxProcessingResult process(String consumerName, UUID eventId, String eventType, InboxWork work) throws SQLException {
+        return process(consumerName, eventId, eventType, null, work);
+    }
+
+    /** Returns DUPLICATE without running work when this consumer already committed the event. */
+    public InboxProcessingResult process(String consumerName, UUID eventId, String eventType, String correlationId, InboxWork work) throws SQLException {
         InboxKey key = new InboxKey(consumerName, eventId);
         if (eventType == null || eventType.isBlank()) throw new IllegalArgumentException("eventType must not be blank");
         Objects.requireNonNull(work, "work must not be null");
@@ -78,6 +83,7 @@ public final class JdbcInboxProcessor {
                     statement.setString(1, key.consumerName());
                     statement.setObject(2, key.eventId());
                     statement.setString(3, eventType);
+                    statement.setString(4, correlationId);
                     inserted = statement.executeUpdate();
                 }
                 if (inserted == 0) {
@@ -110,6 +116,17 @@ public final class JdbcInboxProcessor {
                         }
                     }
 
+                    try (PreparedStatement statement =
+                             connection.prepareStatement("""
+                                 UPDATE consumer_inbox
+                                    SET correlation_id = COALESCE(correlation_id, ?)
+                                  WHERE consumer_name = ? AND event_id = ?
+                                 """)) {
+                        statement.setString(1, correlationId);
+                        statement.setString(2, key.consumerName());
+                        statement.setObject(3, key.eventId());
+                        statement.executeUpdate();
+                    }
                     connection.commit();
                     return InboxProcessingResult.DUPLICATE;
                 }

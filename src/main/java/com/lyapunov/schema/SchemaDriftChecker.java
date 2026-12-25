@@ -24,11 +24,13 @@ public final class SchemaDriftChecker {
         REQUIRED_COLUMNS.put("outbox_events", List.of(
             "id", "aggregate_type", "aggregate_id", "sequence_number", "event_type",
             "payload", "status", "retry_count", "claimed_by", "claim_token",
-            "lease_expires_at", "next_attempt_at", "created_at", "updated_at"
+            "lease_expires_at", "next_attempt_at", "created_at", "updated_at",
+            "correlation_id"
         ));
         REQUIRED_COLUMNS.put("event_history", List.of(
             "id", "event_id", "aggregate_type", "aggregate_id", "sequence_number",
-            "event_type", "action", "worker_id", "details", "occurred_at"
+            "event_type", "action", "worker_id", "details", "occurred_at",
+            "correlation_id"
         ));
         REQUIRED_COLUMNS.put("worker_heartbeats", List.of(
             "worker_id", "instance_id", "status", "started_at", "last_seen_at",
@@ -36,7 +38,8 @@ public final class SchemaDriftChecker {
             "stale_claim_count", "last_error"
         ));
         REQUIRED_COLUMNS.put("consumer_inbox", List.of(
-            "consumer_name", "event_id", "event_type", "received_at", "processed_at"
+            "consumer_name", "event_id", "event_type", "received_at", "processed_at",
+            "correlation_id"
         ));
         REQUIRED_COLUMNS.put("consumer_dead_letters", List.of(
             "id", "consumer_name", "topic", "partition_id", "message_offset",
@@ -46,7 +49,8 @@ public final class SchemaDriftChecker {
         ));
         REQUIRED_COLUMNS.put("consumer_processed_events", List.of(
             "consumer_name", "event_id", "event_type", "aggregate_type",
-            "aggregate_id", "sequence_number", "payload", "processed_at"
+            "aggregate_id", "sequence_number", "payload", "processed_at",
+            "correlation_id"
         ));
         REQUIRED_COLUMNS.put("chaos_commands", List.of(
             "id", "fault", "duration_ms", "requested_by", "created_at",

@@ -324,6 +324,7 @@ LYAPUNOV/
 - [Infrastructure & Compose services](docs/INFRASTRUCTURE.md)
 - [Integrating your application](docs/INTEGRATING_YOUR_APPLICATION.md) — transaction boundary and end-to-end sample
 - [REST API](docs/REST_API.md)
+- [Distributed tracing and correlation IDs](docs/DISTRIBUTED_TRACING.md)
 - [Consumer inbox, deduplication and dead letters](docs/CONSUMER_INBOX_IDEMPOTENCY.md)
 - [Dead-letter queue operations](docs/DEAD_LETTER_OPERATIONS.md)
 - [Health checks and readiness](docs/HEALTH_CHECKS_AND_READINESS.md)

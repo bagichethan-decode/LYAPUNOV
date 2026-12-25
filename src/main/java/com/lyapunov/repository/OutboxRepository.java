@@ -48,7 +48,17 @@ public class OutboxRepository {
         String eventType,
         String payload
     ) throws SQLException {
-        return enqueueInternal(null, aggregateType, aggregateId, eventType, payload);
+        return enqueueInternal(null, aggregateType, aggregateId, eventType, payload, null);
+    }
+
+    public OutboxEvent enqueue(
+        String aggregateType,
+        String aggregateId,
+        String eventType,
+        String payload,
+        String correlationId
+    ) throws SQLException {
+        return enqueueInternal(null, aggregateType, aggregateId, eventType, payload, correlationId);
     }
 
     /**
@@ -66,7 +76,21 @@ public class OutboxRepository {
         if (eventId == null) {
             throw new IllegalArgumentException("eventId must not be null");
         }
-        return enqueueInternal(eventId, aggregateType, aggregateId, eventType, payload);
+        return enqueueInternal(eventId, aggregateType, aggregateId, eventType, payload, null);
+    }
+
+    public OutboxEvent enqueue(
+        UUID eventId,
+        String aggregateType,
+        String aggregateId,
+        String eventType,
+        String payload,
+        String correlationId
+    ) throws SQLException {
+        if (eventId == null) {
+            throw new IllegalArgumentException("eventId must not be null");
+        }
+        return enqueueInternal(eventId, aggregateType, aggregateId, eventType, payload, correlationId);
     }
 
     private OutboxEvent enqueueInternal(
@@ -75,6 +99,17 @@ public class OutboxRepository {
         String aggregateId,
         String eventType,
         String payload
+    ) throws SQLException {
+        return enqueueInternal(eventId, aggregateType, aggregateId, eventType, payload, null);
+    }
+
+    private OutboxEvent enqueueInternal(
+        UUID eventId,
+        String aggregateType,
+        String aggregateId,
+        String eventType,
+        String payload,
+        String correlationId
     ) throws SQLException {
 
         validateEnqueueField(aggregateType, "aggregateType");
@@ -91,7 +126,7 @@ public class OutboxRepository {
 
             try {
                 OutboxEvent event = insertEvent(
-                    conn, eventId, aggregateType, aggregateId, eventType, payload
+                    conn, eventId, aggregateType, aggregateId, eventType, payload, correlationId
                 );
                 conn.commit();
                 return event;
@@ -151,7 +186,7 @@ public class OutboxRepository {
         String selectSql = """
             SELECT e.id, e.aggregate_type, e.aggregate_id, e.sequence_number, e.event_type,
                    e.payload, e.status, e.retry_count, e.claimed_by, e.claim_token,
-                   e.lease_expires_at, e.created_at, e.updated_at
+                   e.lease_expires_at, e.created_at, e.updated_at, e.correlation_id
             FROM outbox_events e
             WHERE (
                 (e.status = 'PENDING'
@@ -213,7 +248,8 @@ public class OutboxRepository {
                             UUID.randomUUID(),
                             null,
                             rs.getTimestamp("created_at").toInstant(),
-                            rs.getTimestamp("updated_at").toInstant()
+                            rs.getTimestamp("updated_at").toInstant(),
+                            safeCorrelationId(rs)
                         ));
                     }
                 }
@@ -251,7 +287,8 @@ public class OutboxRepository {
                         candidate.claimToken(),
                         persistedExpiry,
                         candidate.createdAt(),
-                        candidate.updatedAt()
+                        candidate.updatedAt(),
+                        candidate.correlationId()
                     );
 
                     claimed.add(event);
@@ -293,7 +330,7 @@ public class OutboxRepository {
         String selectSql = """
             SELECT id, aggregate_type, aggregate_id, sequence_number, event_type,
                    payload, status, retry_count, claimed_by, claim_token,
-                   lease_expires_at, created_at, updated_at,
+                   lease_expires_at, created_at, updated_at, correlation_id,
                    lease_expires_at > clock_timestamp() AS lease_valid
             FROM outbox_events
             WHERE id = ?
@@ -400,7 +437,7 @@ UPDATE outbox_events
         String selectSql = """
             SELECT id, aggregate_type, aggregate_id, sequence_number, event_type,
                    payload, status, retry_count, claimed_by, claim_token,
-                   lease_expires_at, created_at, updated_at,
+                   lease_expires_at, created_at, updated_at, correlation_id,
                    lease_expires_at > clock_timestamp() AS lease_valid
             FROM outbox_events
             WHERE id = ?
@@ -529,7 +566,7 @@ UPDATE outbox_events
         String sql = """
             SELECT id, aggregate_type, aggregate_id, sequence_number, event_type,
                    payload, status, retry_count, claimed_by, claim_token,
-                   lease_expires_at, created_at, updated_at
+                   lease_expires_at, created_at, updated_at, correlation_id
             FROM outbox_events
             WHERE status IN ('DEAD', 'FAILED')
             ORDER BY created_at ASC, id ASC
@@ -579,7 +616,7 @@ UPDATE outbox_events
         String selectSql = """
             SELECT id, aggregate_type, aggregate_id, sequence_number, event_type,
                    payload, status, retry_count, claimed_by, claim_token,
-                   lease_expires_at, created_at, updated_at
+                   lease_expires_at, created_at, updated_at, correlation_id
             FROM outbox_events
             WHERE id = ?
             FOR UPDATE
@@ -731,9 +768,18 @@ UPDATE outbox_events
                 ? null
                 : rs.getTimestamp("lease_expires_at").toInstant(),
             rs.getTimestamp("created_at").toInstant(),
-            rs.getTimestamp("updated_at").toInstant()
+            rs.getTimestamp("updated_at").toInstant(),
+            safeCorrelationId(rs)
         );
     }
+    private static String safeCorrelationId(ResultSet rs) {
+        try {
+            return rs.getString("correlation_id");
+        } catch (SQLException ignored) {
+            return null;
+        }
+    }
+
     /**
      * Enqueues an event using a caller-owned transaction. The caller must have
      * disabled auto-commit and remains responsible for commit or rollback.
@@ -745,7 +791,18 @@ UPDATE outbox_events
         String eventType,
         String payload
     ) throws SQLException {
-        return enqueue(connection, null, aggregateType, aggregateId, eventType, payload);
+        return enqueue(connection, (UUID) null, aggregateType, aggregateId, eventType, payload, null);
+    }
+
+    public OutboxEvent enqueue(
+        Connection connection,
+        String aggregateType,
+        String aggregateId,
+        String eventType,
+        String payload,
+        String correlationId
+    ) throws SQLException {
+        return enqueue(connection, (UUID) null, aggregateType, aggregateId, eventType, payload, correlationId);
     }
 
     /**
@@ -760,6 +817,18 @@ UPDATE outbox_events
         String aggregateId,
         String eventType,
         String payload
+    ) throws SQLException {
+        return enqueue(connection, eventId, aggregateType, aggregateId, eventType, payload, null);
+    }
+
+    public OutboxEvent enqueue(
+        Connection connection,
+        UUID eventId,
+        String aggregateType,
+        String aggregateId,
+        String eventType,
+        String payload,
+        String correlationId
     ) throws SQLException {
 
         if (connection == null) {
@@ -787,7 +856,7 @@ UPDATE outbox_events
         }
 
         return insertEvent(
-            connection, eventId, aggregateType, aggregateId, eventType, payload
+            connection, eventId, aggregateType, aggregateId, eventType, payload, correlationId
         );
     }
 
@@ -802,6 +871,18 @@ UPDATE outbox_events
         String aggregateId,
         String eventType,
         String payload
+    ) throws SQLException {
+        return insertEvent(connection, eventId, aggregateType, aggregateId, eventType, payload, null);
+    }
+
+    private OutboxEvent insertEvent(
+        Connection connection,
+        UUID eventId,
+        String aggregateType,
+        String aggregateId,
+        String eventType,
+        String payload,
+        String correlationId
     ) throws SQLException {
 
         String lockSql = """
@@ -825,13 +906,14 @@ UPDATE outbox_events
                 payload,
                 status,
                 retry_count,
-                next_attempt_at
+                next_attempt_at,
+                correlation_id
             )
             VALUES (COALESCE(?::uuid, gen_random_uuid()), ?, ?, ?, ?, ?::jsonb,
-                    'PENDING', 0, clock_timestamp())
+                    'PENDING', 0, clock_timestamp(), ?)
             RETURNING id, aggregate_type, aggregate_id, sequence_number,
                       event_type, payload, status, retry_count, claimed_by,
-                      claim_token, lease_expires_at, created_at, updated_at
+                      claim_token, lease_expires_at, created_at, updated_at, correlation_id
         """;
 
         try (PreparedStatement lockStmt = connection.prepareStatement(lockSql)) {
@@ -867,6 +949,7 @@ UPDATE outbox_events
             insertStmt.setLong(4, sequenceNumber);
             insertStmt.setString(5, eventType);
             insertStmt.setString(6, payload);
+            insertStmt.setString(7, correlationId);
 
             try (ResultSet rs = insertStmt.executeQuery()) {
                 if (!rs.next()) {

@@ -133,6 +133,8 @@ public final class ReliabilityApiServer implements AutoCloseable {
         long start = System.nanoTime();
         String method = exchange.getRequestMethod();
         String route = normalizeRoute(exchange.getRequestURI().getPath());
+        String correlationId = correlationId(exchange);
+        exchange.getResponseHeaders().set("X-Correlation-Id", correlationId);
         int status = 500;
         try {
             String path = exchange.getRequestURI().getPath();
@@ -141,7 +143,7 @@ public final class ReliabilityApiServer implements AutoCloseable {
                 require("POST", method, "POST");
                 authorize(exchange, ApiAuthPolicy.EVENTS_WRITE);
                 status = 202; // createEvent sends actual status; updated below via wrapper
-                status = createEvent(exchange);
+                status = createEvent(exchange, correlationId);
                 return;
             }
             if ("/api/v1/events/dead".equals(path)) {
@@ -211,6 +213,26 @@ public final class ReliabilityApiServer implements AutoCloseable {
         if (path == null) return "unknown";
         if (path.startsWith("/api/v1/consumer-dead-letters/")) return "/api/v1/consumer-dead-letters/{id}";
         return path;
+    }
+
+    static String correlationId(HttpExchange exchange) {
+        String header = exchange.getRequestHeaders().getFirst("X-Correlation-Id");
+        if (header == null || header.isBlank()) {
+            return java.util.UUID.randomUUID().toString();
+        }
+        String value = header.trim();
+        if (value.length() > 128) {
+            value = value.substring(0, 128);
+        }
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            boolean ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == ':';
+            if (!ok) {
+                return java.util.UUID.randomUUID().toString();
+            }
+        }
+        return value;
     }
 
     private static void require(String allowed, String actual, String allowHeader)
@@ -300,7 +322,7 @@ public final class ReliabilityApiServer implements AutoCloseable {
         }
     }
 
-    private int createEvent(HttpExchange exchange) throws Exception {
+    private int createEvent(HttpExchange exchange, String correlationId) throws Exception {
         String idempotencyKey = requiredIdempotencyKey(
             exchange.getRequestHeaders().getFirst("Idempotency-Key")
         );
@@ -345,7 +367,8 @@ public final class ReliabilityApiServer implements AutoCloseable {
                     aggregateType,
                     aggregateId,
                     eventType,
-                    payload
+                    payload,
+                    correlationId
                 )
             );
 

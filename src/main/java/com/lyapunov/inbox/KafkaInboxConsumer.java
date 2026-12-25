@@ -38,6 +38,7 @@ public final class KafkaInboxConsumer implements AutoCloseable {
 
     private static final String EVENT_ID_HEADER = "lyapunov-event-id";
     private static final String EVENT_TYPE_HEADER = "lyapunov-event-type";
+    private static final String CORRELATION_ID_HEADER = "lyapunov-correlation-id";
 
     private final Consumer<String, String> consumer;
     private final String consumerName;
@@ -258,20 +259,23 @@ public final class KafkaInboxConsumer implements AutoCloseable {
 
             // Business processing failures must remain retryable.
             try {
+                String correlationId = optionalHeader(record, CORRELATION_ID_HEADER);
                 // A duplicate delivery must be absorbed by the inbox key,
                 // never by a second projection write.
                 if (ChaosController.global().inject(
                     ChaosFault.DUPLICATE_DELIVERY
                 )) {
                     log.warn(
-                        "Chaos duplicate delivery injected for consumer={} eventId={}",
+                        "Chaos duplicate delivery injected for consumer={} eventId={} correlationId={}",
                         consumerName,
-                        eventId
+                        eventId,
+                        correlationId
                     );
                     inboxProcessor.process(
                         consumerName,
                         eventId,
                         eventType,
+                        correlationId,
                         connection -> work.execute(connection, record)
                     );
                 }
@@ -280,6 +284,7 @@ public final class KafkaInboxConsumer implements AutoCloseable {
                     consumerName,
                     eventId,
                     eventType,
+                    correlationId,
                     connection -> work.execute(connection, record)
                 );
 
@@ -319,12 +324,13 @@ public final class KafkaInboxConsumer implements AutoCloseable {
                     }
 
                     log.warn(
-                        "Business processing failed {} times for consumer={} topic={} partition={} offset={}; dead-lettered and offset committed",
+                        "Business processing failed {} times for consumer={} topic={} partition={} offset={} correlationId={}; dead-lettered and offset committed",
                         attempts,
                         consumerName,
                         record.topic(),
                         record.partition(),
-                        record.offset()
+                        record.offset(),
+                        optionalHeader(record, CORRELATION_ID_HEADER)
                     );
 
                     processedCount++;
@@ -398,6 +404,18 @@ public final class KafkaInboxConsumer implements AutoCloseable {
         }
 
         return value;
+    }
+
+    private static String optionalHeader(
+        ConsumerRecord<String, String> record,
+        String headerName
+    ) {
+        Header header = record.headers().lastHeader(headerName);
+        if (header == null || header.value() == null) {
+            return null;
+        }
+        String value = new String(header.value(), StandardCharsets.UTF_8).trim();
+        return value.isEmpty() ? null : value;
     }
 
     /**

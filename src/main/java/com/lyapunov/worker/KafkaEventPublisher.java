@@ -23,7 +23,8 @@ public final class KafkaEventPublisher implements EventPublisher {
         this(new KafkaProducer<>(validated(properties)), topic, ChaosController.global());
     }
 
-    KafkaEventPublisher(Producer<String, String> producer, String topic) {
+    /** Accepts an injected producer (e.g. for deterministic tests or custom Kafka clients). */
+    public KafkaEventPublisher(Producer<String, String> producer, String topic) {
         this(producer, topic, ChaosController.global());
     }
 
@@ -80,6 +81,9 @@ public final class KafkaEventPublisher implements EventPublisher {
         addHeader(record, "lyapunov-aggregate-type", event.aggregateType());
         addHeader(record, "lyapunov-aggregate-id", event.aggregateId());
         addHeader(record, "lyapunov-sequence", Long.toString(event.sequenceNumber()));
+        if (event.correlationId() != null && !event.correlationId().isBlank()) {
+            addHeader(record, "lyapunov-correlation-id", event.correlationId());
+        }
         producer.send(record).get(30, TimeUnit.SECONDS);
 
         // This fault is armed after Kafka has acknowledged the record and

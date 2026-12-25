@@ -29,9 +29,10 @@ public final class JdbcKafkaInboxWork implements KafkaInboxWork {
             aggregate_type,
             aggregate_id,
             sequence_number,
-            payload
+            payload,
+            correlation_id
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (consumer_name, event_id) DO NOTHING
         """;
 
@@ -107,6 +108,7 @@ public final class JdbcKafkaInboxWork implements KafkaInboxWork {
                 statement.setLong(6, sequenceNumber);
             }
             statement.setString(7, record.value());
+            statement.setString(8, header(record, "lyapunov-correlation-id"));
             statement.executeUpdate();
         }
     }
