@@ -45,7 +45,9 @@ public final class SchemaMigrationCli implements Runnable {
         config.setJdbcUrl(Env.jdbcUrl());
         config.setUsername(Env.required("LYAPUNOV_DB_USER"));
         config.setPassword(Env.required("LYAPUNOV_DB_PASSWORD"));
-        config.setMaximumPoolSize(2);
+        // Flyway callbacks can open an auxiliary connection while the
+        // advisory lock holds one; keep spare capacity to avoid pool starvation.
+        config.setMaximumPoolSize(4);
         config.setPoolName("lyapunov-migrations");
         return new HikariDataSource(config);
     }

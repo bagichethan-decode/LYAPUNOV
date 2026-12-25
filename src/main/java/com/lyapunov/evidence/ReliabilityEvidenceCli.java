@@ -61,7 +61,7 @@ import java.util.stream.Stream;
  * reliabilityEvidenceCli [--events 6] [--failure-events 3]
  *   [--restart-events 3] [--fault-duration-ms 4000]
  *   [--timeout-seconds 60] [--report-dir reports/evidence]
- *   [--classpath target/lyapunov-0.1.1-all.jar]
+ *   [--classpath target/lyapunov-0.2.0-all.jar]
  * </pre>
  */
 public final class ReliabilityEvidenceCli {

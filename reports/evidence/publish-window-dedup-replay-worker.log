@@ -2,12 +2,16 @@
 LYAPUNOV OUTBOX RELAY WORKER
 ========================================
 Worker ID: lyapunov-publish-window-worker
-Instance ID: d7e78de5-f084-43ef-a6dd-c14a29ffa627
+Instance ID: f3879ce8-5013-43f8-9766-14e88a2cda86
 Database: jdbc:postgresql://localhost:5432/lyapunov
 Kafka: localhost:9092
-Topic: lyapunov-publish-window-63f69327-5e60-48fc-a736-2414bfb73568
+Topic: lyapunov-publish-window-935ff744-eeb1-410b-a5b5-e7f52ac04e98
 Batch size: 10
 Max retries: 8
 ========================================
-22:36:52.522 INFO  com.lyapunov.schema.SchemaBootstrap - LYAPUNOV schema verified/applied from /db/init.sql
+13:23:41.182 INFO  org.flywaydb.core.FlywayExecutor - Database: jdbc:postgresql://localhost:5432/lyapunov (PostgreSQL 16.15)
+13:23:41.448 INFO  o.f.core.internal.command.DbValidate - Successfully validated 12 migrations (execution time 00:00.143s)
+13:23:41.509 INFO  o.f.core.internal.command.DbMigrate - Current version of schema "public": 011
+13:23:41.526 INFO  o.f.core.internal.command.DbMigrate - Schema "public" is up to date. No migration necessary.
+13:23:41.740 INFO  c.l.schema.SchemaMigrationRunner - Flyway migration complete: applied=0, version=null
 Relay worker started. Press Ctrl+C to stop.

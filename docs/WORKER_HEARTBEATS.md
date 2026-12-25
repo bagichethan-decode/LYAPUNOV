@@ -24,13 +24,13 @@ Set `LYAPUNOV_JDBC_URL`, `LYAPUNOV_DB_USER`, and `LYAPUNOV_DB_PASSWORD`.
 
 ```powershell
 # Register or refresh a worker heartbeat (counts are cumulative process totals)
-java -cp "target/lyapunov-0.1.1.jar;..." com.lyapunov.cli.WorkerHeartbeatCli heartbeat relay-1 instance-a 125 2 1 "broker timeout"
+java -cp "target/lyapunov-0.2.0.jar;..." com.lyapunov.cli.WorkerHeartbeatCli heartbeat relay-1 instance-a 125 2 1 "broker timeout"
 
 # List workers; RUNNING workers older than the threshold are marked stale
-java -cp "target/lyapunov-0.1.1.jar;..." com.lyapunov.cli.WorkerHeartbeatCli list 30
+java -cp "target/lyapunov-0.2.0.jar;..." com.lyapunov.cli.WorkerHeartbeatCli list 30
 
 # Mark a matching process instance as stopped
-java -cp "target/lyapunov-0.1.1.jar;..." com.lyapunov.cli.WorkerHeartbeatCli stop relay-1 instance-a
+java -cp "target/lyapunov-0.2.0.jar;..." com.lyapunov.cli.WorkerHeartbeatCli stop relay-1 instance-a
 ```
 
 `list` exits with status 1 if any worker is stale or explicitly STOPPED.

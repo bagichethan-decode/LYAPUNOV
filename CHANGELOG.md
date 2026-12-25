@@ -4,6 +4,32 @@ All notable changes to LYAPUNOV are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
+Production-readiness milestone: closes all eight documented gaps between the local/demo `0.1.1` platform and a deployable, observable, traceable reliability engine. LYAPUNOV remains a local/demo reliability engineering and demonstration platform; the hardened deployment artifacts are a documented reference rather than a managed production service, and `POST /api/v1/events` still writes only to LYAPUNOV's own PostgreSQL transaction.
+
+### Added
+
+- **Gap 1 — REST API authentication and authorization:** fail-closed `ApiAuthPolicy` (`LYAPUNOV_API_TOKENS` / `LYAPUNOV_API_TOKEN_FILE`, Bearer or `X-API-Key`, constant-time compare, scoped roles `events:write`, `events:read`, `workers:read`, `chaos:control`, `dlq:operator`, `metrics:read`; `LYAPUNOV_API_AUTH_DISABLED=true` is a demo-only opt-out). Audit trails use the authenticated principal. `GET /health` stays unauthenticated.
+- **Gap 2 — Retry-safe event creation:** `Idempotency-Key` required on `POST /api/v1/events`, transactional `api_idempotency_keys` with canonical request hash and advisory lock, byte-identical replay with `Idempotency-Replayed: true`, `409 IDEMPOTENCY_CONFLICT` on key reuse with a different payload, optional caller-supplied `eventId`.
+- **Gap 3 — Unified CLI for dead letters and chaos:** authenticated REST routes `ConsumerDeadLetterApi` and `ChaosApi` plus `lyapunov consumer-dead-letters` and `lyapunov chaos` in `LyapunovCli` (`--api-url`, `--api-token`); standalone direct CLIs remain available.
+- **Gap 4 — Hardened deployment reference:** Compose resource limits/healthchecks, Kubernetes manifests, Strimzi TLS/SASL example, secret management example, NetworkPolicies, backup CronJob, backup/restore scripts, `docs/PRODUCTION_DEPLOYMENT.md`; `KafkaClientConfig` applies TLS/SASL env settings to all Kafka clients.
+- **Gap 5 — Versioned migration history:** Flyway 10.20.1 migrations `V001`–`V011` as the schema source of truth, `SchemaBootstrap` delegating to `SchemaMigrationRunner`, `SchemaDriftChecker`, pre-Flyway `baseline` upgrade path, reviewed destructive down scripts `U001`–`U011` with `--confirm-data-loss` (restore-from-backup preferred). See `docs/MIGRATIONS.md`.
+- **Gap 6 — Operational metrics and alert ownership:** authenticated `GET /metrics` (`metrics:read`) and Prometheus textfile exports exposing API latency/errors/auth failures, Kafka broker health and consumer-group committed-offset lag, Hikari pool saturation, and PostgreSQL recovery/replication lag; aligned alert names and `docs/ALERT_RUNBOOKS.md`.
+- **Gap 7 — Distributed tracing/correlation IDs:** `X-Correlation-Id` accepted, validated and echoed on `/api/` responses, stored on `outbox_events`, `event_history`, `consumer_inbox` and `consumer_processed_events` (`V011`), propagated as the `lyapunov-correlation-id` Kafka header and included in consumer logs and preserved dead-letter headers. See `docs/DISTRIBUTED_TRACING.md`.
+- **Gap 8 — External side-effect guidance at the SDK boundary:** explicit documentation and JavaDoc covering HTTP/webhook, email/SMS, payment, object-storage and third-party queue side effects; deterministic idempotency keys and durable side-effect ledger pattern with `UNKNOWN`/reconciliation handling. See `docs/INTEGRATING_YOUR_APPLICATION.md`.
+
+### Changed
+
+- Unified CLI version, Maven build, Dockerfile and distribution artifacts are all `0.2.0`.
+- README and documentation index updated to reflect authenticated APIs, unified dead-letter tooling, hardened deployment reference, tracing and SDK side-effect boundaries.
+
+### Verification
+
+- Java 21 `clean verify` passes (309 tests, 0 failures, 0 errors), including `CorrelationTracingTest` and the V001–V011 migration/rollback/drift suite.
+- Both real-process evidence harnesses pass with verdict `PASS` against the `0.2.0` shaded JAR.
+- Shaded `lyapunov-0.2.0-all.jar`, `lyapunov-0.2.0-bin.zip` and `lyapunov-0.2.0-bin.tar.gz` pass integrity, `--version` (`LYAPUNOV 0.2.0`) and CLI smoke checks.
+
 ## [0.1.1] - 2026-12-24
 
 Consumer offset-commit correctness and operator dead-letter tooling for the local/demo platform.

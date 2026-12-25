@@ -49,7 +49,7 @@ $env:KAFKA_BOOTSTRAP_SERVERS = 'localhost:9092'
 ## Run the evidence harness
 
 ```bash
-java -cp target/lyapunov-0.1.1-all.jar \
+java -cp target/lyapunov-0.2.0-all.jar \
   com.lyapunov.evidence.ReliabilityEvidenceCli \
   --report-dir reports/evidence
 ```
@@ -74,7 +74,7 @@ Exit codes: `0` means every step passed, `1` means a verification step failed, `
 ### Run the publish-window crash experiment
 
 ```bash
-java -cp target/lyapunov-0.1.1-all.jar \
+java -cp target/lyapunov-0.2.0-all.jar \
   com.lyapunov.evidence.PublishWindowEvidenceCli \
   --report-dir reports/evidence
 ```
@@ -131,9 +131,9 @@ See [LOAD_TESTING_AND_FAILURE_INJECTION.md](LOAD_TESTING_AND_FAILURE_INJECTION.m
 Faults can also be injected manually into running Compose services. The command channel is PostgreSQL, so it reaches processes other than the CLI itself:
 
 ```bash
-java -cp target/lyapunov-0.1.1-all.jar com.lyapunov.chaos.ChaosCli status
-java -cp target/lyapunov-0.1.1-all.jar com.lyapunov.chaos.ChaosCli arm BROKER_OUTAGE 5000 --by operator
-java -cp target/lyapunov-0.1.1-all.jar com.lyapunov.chaos.ChaosCli clear
+java -cp target/lyapunov-0.2.0-all.jar com.lyapunov.chaos.ChaosCli status
+java -cp target/lyapunov-0.2.0-all.jar com.lyapunov.chaos.ChaosCli arm BROKER_OUTAGE 5000 --by operator
+java -cp target/lyapunov-0.2.0-all.jar com.lyapunov.chaos.ChaosCli clear
 ```
 
 Or through the unified launcher:

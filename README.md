@@ -168,7 +168,7 @@ export LYAPUNOV_JDBC_URL='jdbc:postgresql://localhost:5432/lyapunov'
 export LYAPUNOV_DB_USER='lyapunov'
 export LYAPUNOV_DB_PASSWORD='password'
 
-JAR=target/lyapunov-0.1.1-all.jar
+JAR=target/lyapunov-0.2.0-all.jar
 java -cp "$JAR" com.lyapunov.sample.SampleOrderCli init
 java -cp "$JAR" com.lyapunov.sample.SampleOrderCli demo-atomicity
 java -cp "$JAR" com.lyapunov.sample.SampleOrderCli create order-sample-1 1250
@@ -212,7 +212,7 @@ export LYAPUNOV_DB_USER='lyapunov'
 export LYAPUNOV_DB_PASSWORD='password'
 export KAFKA_BOOTSTRAP_SERVERS='localhost:9092'
 
-java -cp target/lyapunov-0.1.1-all.jar \
+java -cp target/lyapunov-0.2.0-all.jar \
   com.lyapunov.evidence.ReliabilityEvidenceCli \
   --report-dir reports/evidence
 ```
@@ -241,7 +241,7 @@ Integration tests start real `postgres:16-alpine` and `apache/kafka:3.7.0` conta
 
 ```powershell
 .\mvnw.cmd -q -DskipTests package
-java -jar target/lyapunov-0.1.1-all.jar --help
+java -jar target/lyapunov-0.2.0-all.jar --help
 ```
 
 Commands:
@@ -260,7 +260,7 @@ lyapunov chaos arm BROKER_OUTAGE 5000 --by local-operator
 lyapunov chaos clear
 ```
 
-The CLI talks to the authenticated Reliability API (default `http://127.0.0.1:8081`, override with `--api-url` or `LYAPUNOV_API_URL`, and pass `--api-token` or `LYAPUNOV_API_TOKEN`; Compose defaults to `local-demo-token`). `lyapunov --version` reports `LYAPUNOV 0.1.1`, read from the Maven-filtered build version.
+The CLI talks to the authenticated Reliability API (default `http://127.0.0.1:8081`, override with `--api-url` or `LYAPUNOV_API_URL`, and pass `--api-token` or `LYAPUNOV_API_TOKEN`; Compose defaults to `local-demo-token`). `lyapunov --version` reports `LYAPUNOV 0.2.0`, read from the Maven-filtered build version.
 
 ### Monitoring
 
@@ -346,4 +346,4 @@ LYAPUNOV/
 - `InboxLoadBenchmark` measures database inbox operations only, not end-to-end pipeline throughput. Real-process evidence is measured separately by `ReliabilityEvidenceCli`.
 - Consumer dead-letter inspection, replay and skip are available through the authenticated REST API (`dlq:operator`) and the unified `lyapunov consumer-dead-letters` CLI; `ConsumerDeadLetterCli` remains a standalone local tool. See [docs/DEAD_LETTER_OPERATIONS.md](docs/DEAD_LETTER_OPERATIONS.md).
 - Chaos faults are bounded operational tests for local/staging environments. Do not arm `WORKER_CRASH` or `CONSUMER_STALL` against production services.
-- The project version is `0.1.1`; tagged releases are handled by [.github/workflows/release.yml](.github/workflows/release.yml).
+- The project version is `0.2.0`; tagged releases are handled by [.github/workflows/release.yml](.github/workflows/release.yml).
