@@ -64,6 +64,18 @@ public final class SchemaDriftChecker {
             "id", "action", "from_version", "to_version", "applied_by",
             "details", "occurred_at"
         ));
+        REQUIRED_COLUMNS.put("workbench_collections", List.of(
+            "id", "principal", "name", "description", "events", "created_at",
+            "updated_at"
+        ));
+        REQUIRED_COLUMNS.put("workbench_scenarios", List.of(
+            "id", "principal", "name", "description", "definition", "created_at",
+            "updated_at"
+        ));
+        REQUIRED_COLUMNS.put("workbench_scenario_runs", List.of(
+            "id", "principal", "scenario_id", "scenario_name", "correlation_id",
+            "verdict", "duration_ms", "report", "started_at", "finished_at"
+        ));
     }
 
     private SchemaDriftChecker() {

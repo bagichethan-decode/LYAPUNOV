@@ -51,8 +51,10 @@ public final class ReliabilityApiServer implements AutoCloseable {
     private final ApiIdempotencyStore idempotencyStore;
     private final ConsumerDeadLetterApi consumerDeadLetterApi;
     private final ChaosApi chaosApi;
+    private final WorkbenchApi workbenchApi;
     private final ApiMetrics apiMetrics = new ApiMetrics();
     private final OperationalMetricsCollector operationalMetricsCollector;
+    private final java.util.Set<String> corsOrigins;
 
     /**
      * Creates a server with authentication disabled. Only for isolated tests
@@ -105,6 +107,16 @@ public final class ReliabilityApiServer implements AutoCloseable {
         this.idempotencyStore = new ApiIdempotencyStore(dataSource);
         this.consumerDeadLetterApi = new ConsumerDeadLetterApi(dataSource, dlqProducer);
         this.chaosApi = new ChaosApi(dataSource);
+        this.workbenchApi = new WorkbenchApi(dataSource, auth);
+        String origins = com.lyapunov.config.Env.get(
+            "LYAPUNOV_WORKBENCH_CORS_ORIGINS",
+            "http://localhost:5173,http://127.0.0.1:5173,"
+                + "http://localhost:8081,http://127.0.0.1:8081"
+        );
+        this.corsOrigins = java.util.Arrays.stream(origins.split(","))
+            .map(String::trim)
+            .filter(value -> !value.isEmpty())
+            .collect(java.util.stream.Collectors.toUnmodifiableSet());
         this.operationalMetricsCollector = new OperationalMetricsCollector(
             dataSource,
             com.lyapunov.config.Env.get("KAFKA_BOOTSTRAP_SERVERS", ""),
@@ -127,9 +139,136 @@ public final class ReliabilityApiServer implements AutoCloseable {
         server.createContext("/health", this::handleHealth);
         server.createContext("/metrics", this::handleMetrics);
         server.createContext("/api/", this::handleAuthenticated);
+        server.createContext("/", this::handleStatic);
+    }
+
+    private void applyCors(HttpExchange exchange) {
+        String origin = exchange.getRequestHeaders().getFirst("Origin");
+        if (origin != null && corsOrigins.contains(origin)) {
+            exchange.getResponseHeaders().set("Access-Control-Allow-Origin", origin);
+            exchange.getResponseHeaders().set("Vary", "Origin");
+            exchange.getResponseHeaders().set(
+                "Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS"
+            );
+            exchange.getResponseHeaders().set(
+                "Access-Control-Allow-Headers",
+                "Authorization, Content-Type, X-API-Key, Idempotency-Key, "
+                    + "X-Correlation-Id"
+            );
+            exchange.getResponseHeaders().set(
+                "Access-Control-Expose-Headers",
+                "X-Correlation-Id, Idempotency-Replayed, Idempotency-Key"
+            );
+            exchange.getResponseHeaders().set("Access-Control-Max-Age", "600");
+        }
+    }
+
+    private void handleStatic(HttpExchange exchange) throws IOException {
+        applyCors(exchange);
+        String method = exchange.getRequestMethod();
+        if ("OPTIONS".equals(method)) {
+            exchange.sendResponseHeaders(204, -1);
+            exchange.close();
+            return;
+        }
+        if (!"GET".equals(method) && !"HEAD".equals(method)) {
+            sendError(exchange, 405, "METHOD_NOT_ALLOWED", "Allowed method: GET");
+            exchange.close();
+            return;
+        }
+        String rawPath = exchange.getRequestURI().getPath();
+        String resource = rawPath == null || rawPath.equals("/")
+            ? "index.html"
+            : rawPath.substring(1);
+        boolean isAsset = resource.contains(".");
+        String safePath = resource.replace('\\', '/');
+        if (safePath.contains("..") || !safePath.matches("[A-Za-z0-9._/-]+")) {
+            sendError(exchange, 400, "INVALID_REQUEST", "Invalid resource path");
+            exchange.close();
+            return;
+        }
+        if (isAsset && !safePath.startsWith("assets/")
+            && !safePath.equals("favicon.svg")) {
+            sendError(exchange, 404, "NOT_FOUND", "Resource not found");
+            exchange.close();
+            return;
+        }
+
+        String classpathResource = "/workbench/" + safePath;
+        byte[] bytes = null;
+        try (InputStream input = getClass().getResourceAsStream(classpathResource)) {
+            if (input != null) {
+                bytes = input.readAllBytes();
+            }
+        }
+        if (bytes == null && isAsset) {
+            sendError(exchange, 404, "NOT_FOUND", "Resource not found");
+            exchange.close();
+            return;
+        }
+        if (bytes == null) {
+            // SPA fallback for client-side routes.
+            try (InputStream input = getClass().getResourceAsStream(
+                "/workbench/index.html"
+            )) {
+                if (input != null) {
+                    bytes = input.readAllBytes();
+                }
+            }
+        }
+        if (bytes == null) {
+            byte[] message = ("LYAPUNOV workbench UI is not bundled in this build. "
+                + "Build it with 'npm --prefix frontend run build' and rebuild the JAR.")
+                .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set(
+                "Content-Type", "text/plain; charset=utf-8"
+            );
+            exchange.sendResponseHeaders(503, message.length);
+            try (var output = exchange.getResponseBody()) {
+                output.write(message);
+            }
+            exchange.close();
+            return;
+        }
+
+        exchange.getResponseHeaders().set(
+            "Content-Type", contentType(safePath)
+        );
+        exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+        exchange.getResponseHeaders().set(
+            "Content-Security-Policy",
+            "default-src 'self'; connect-src 'self'; script-src 'self'; "
+                + "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                + "object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+        );
+        exchange.getResponseHeaders().set("Cache-Control", "no-cache");
+        exchange.sendResponseHeaders(200, "HEAD".equals(method) ? -1 : bytes.length);
+        if (!"HEAD".equals(method)) {
+            try (var output = exchange.getResponseBody()) {
+                output.write(bytes);
+            }
+        }
+        exchange.close();
+    }
+
+    private static String contentType(String path) {
+        if (path.endsWith(".js")) return "application/javascript; charset=utf-8";
+        if (path.endsWith(".css")) return "text/css; charset=utf-8";
+        if (path.endsWith(".svg")) return "image/svg+xml";
+        if (path.endsWith(".json")) return "application/json; charset=utf-8";
+        if (path.endsWith(".png")) return "image/png";
+        if (path.endsWith(".ico")) return "image/x-icon";
+        if (path.endsWith(".woff2")) return "font/woff2";
+        return "text/html; charset=utf-8";
     }
 
     private void handleAuthenticated(HttpExchange exchange) throws IOException {
+        applyCors(exchange);
+        if ("OPTIONS".equals(exchange.getRequestMethod())) {
+            exchange.sendResponseHeaders(204, -1);
+            exchange.close();
+            return;
+        }
         long start = System.nanoTime();
         String method = exchange.getRequestMethod();
         String route = normalizeRoute(exchange.getRequestURI().getPath());
@@ -169,6 +308,11 @@ public final class ReliabilityApiServer implements AutoCloseable {
                 status = consumerDeadLetterApi.handle(exchange, path, principal);
                 return;
             }
+            if (path.startsWith("/api/v1/workbench/")) {
+                ApiPrincipal principal = authorize(exchange, ApiAuthPolicy.EVENTS_READ);
+                status = workbenchApi.handle(exchange, path, principal, correlationId);
+                return;
+            }
 
             status = 404;
             sendError(exchange, 404, "NOT_FOUND",
@@ -197,6 +341,8 @@ public final class ReliabilityApiServer implements AutoCloseable {
             sendError(exchange, 400, "INVALID_REQUEST", safeMessage(exception));
         } catch (Exception exception) {
             status = 500;
+            org.slf4j.LoggerFactory.getLogger(ReliabilityApiServer.class)
+                .error("Unhandled error on {} {}", method, route, exception);
             sendError(exchange, 500, "INTERNAL_ERROR",
                 "The request could not be completed");
         } finally {
@@ -212,6 +358,10 @@ public final class ReliabilityApiServer implements AutoCloseable {
     private static String normalizeRoute(String path) {
         if (path == null) return "unknown";
         if (path.startsWith("/api/v1/consumer-dead-letters/")) return "/api/v1/consumer-dead-letters/{id}";
+        if (path.startsWith("/api/v1/workbench/events/")) return "/api/v1/workbench/events/{id}";
+        if (path.startsWith("/api/v1/workbench/collections/")) return "/api/v1/workbench/collections/{id}";
+        if (path.startsWith("/api/v1/workbench/scenarios/runs/")) return "/api/v1/workbench/scenarios/runs/{id}";
+        if (path.startsWith("/api/v1/workbench/scenarios/")) return "/api/v1/workbench/scenarios/{id}";
         return path;
     }
 
@@ -251,6 +401,7 @@ public final class ReliabilityApiServer implements AutoCloseable {
     }
 
     private void handleHealth(HttpExchange exchange) throws IOException {
+        applyCors(exchange);
         long start = System.nanoTime();
         int status = 503;
         try {
@@ -281,6 +432,7 @@ public final class ReliabilityApiServer implements AutoCloseable {
     }
 
     private void handleMetrics(HttpExchange exchange) throws IOException {
+        applyCors(exchange);
         long start = System.nanoTime();
         int status = 500;
         try {
