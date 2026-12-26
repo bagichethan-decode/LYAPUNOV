@@ -4,6 +4,30 @@ All notable changes to LYAPUNOV are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-26
+
+Developer Workbench Foundation: a "Postman for events" UI on top of the existing reliability engine, plus principal-scoped idempotency isolation. LYAPUNOV remains a local/demo reliability engineering platform; delivery is at-least-once with transactional inbox deduplication, chaos faults are application-level hooks, and measured recovery time is not a formal stability proof.
+
+### Added
+
+- **React + TypeScript workbench** (`frontend/`, built assets bundled under `src/main/resources/workbench/` and served by `ReliabilityApiServer` with CSP, `nosniff`, SPA fallback, path-traversal rejection and CORS allowlist): dashboard, event composer with JSON payload editing and idempotency/correlation controls, principal-scoped event collections, event lifecycle inspector, declarative scenario runner, dead-letter operations and observability view.
+- **Workbench REST API** (`WorkbenchApi`, `/api/v1/workbench/openapi.json`) exposing dashboard, events, event inspection, collections, scenarios, scenario execution and persisted run reports. Reuses existing auth roles (`events:read`, `events:write`, `chaos:control`, `dlq:operator`, `metrics:read`); no new roles or backend runtime introduced.
+- **`EventInspector`**: lifecycle timeline, payload, outbox/inbox/projection/dead-letter evidence, correlated events, delivery-guarantee assessment (`AT_LEAST_ONCE`, observed duplicate business effects) and failure diagnosis.
+- **`ScenarioRunner`**: bounded declarative experiments (1–50 events, optional single chaos fault with `finally` cleanup, assertions on observed database state), duration/drain-rate metrics and persisted JSON reports.
+- **Flyway `V013__workbench.sql` + reviewed `U013__workbench.sql`** adding `workbench_collections`, `workbench_scenarios` and `workbench_scenario_runs`, all principal-scoped; schema drift checker and migration/rollback tests updated for 13 migrations.
+- **Phase 0 security isolation (`V012`)**: `api_idempotency_keys` primary key and advisory locks are now scoped by `(principal, scope, idempotency_key)`, with cross-principal isolation tests and documentation.
+
+### Changed
+
+- Unified CLI version, Maven build, frontend package, install docs, CI/release workflows and distribution artifacts are all `0.3.0`.
+- CORS origins configurable via `LYAPUNOV_WORKBENCH_CORS_ORIGINS` (loopback dev defaults).
+- CI and release workflows build/test the frontend with Node 24 before packaging the Java distribution.
+
+### Verification
+
+- Java 21 `clean verify` passes (317 tests, 0 failures, 0 errors), including `WorkbenchApiTest` (API, principal isolation, static UI serving and security headers) and the 13-migration/rollback suite.
+- Frontend `npm ci`, `npm test` (Vitest) and `npm run build` (TypeScript + Vite) pass with 0 npm audit vulnerabilities.
+
 ## [0.2.0] - 2026-12-25
 
 Production-readiness milestone: closes all eight documented gaps between the local/demo `0.1.1` platform and a deployable, observable, traceable reliability engine. LYAPUNOV remains a local/demo reliability engineering and demonstration platform; the hardened deployment artifacts are a documented reference rather than a managed production service, and `POST /api/v1/events` still writes only to LYAPUNOV's own PostgreSQL transaction.

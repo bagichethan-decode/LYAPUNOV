@@ -1,0 +1,88 @@
+# LYAPUNOV Developer Workbench (v0.3.0)
+
+The workbench is a "Postman for events" developer UI served directly by the authenticated Reliability API on `http://127.0.0.1:8081/` in the local Compose stack. It is a **thin UI over the existing reliability engine** — it does not introduce a new backend runtime, broker, or database.
+
+## What it provides
+
+| Section | Capability | Underlying engine |
+| --- | --- | --- |
+| Dashboard | Pending/claimed/published/dead queue counters, active & stale workers, DLQ totals, active chaos fault, recent events, 5-second polling | `OutboxQueueStatsRepository`, `WorkerHeartbeatRepository`, `ReliabilityMetricsRepository`, `ChaosCommandRepository` |
+| Event Composer | Build JSON events, send `POST /api/v1/events` with explicit `Idempotency-Key` and `X-Correlation-Id`, inspect the response and jump to the event inspector | `ReliabilityApiServer` + `ApiIdempotencyStore` + transactional outbox |
+| Event Collections | Save named, principal-scoped event templates (1–50 events each) as JSON documents backed by `workbench_collections` (Flyway `V013`) | `WorkbenchRepository` |
+| Event Inspector | Lifecycle timeline, payload, outbox/inbox/processed/DLQ evidence, correlated events, delivery-guarantee assessment and failure diagnosis | `EventInspector` reading `outbox_events`, `event_history`, `consumer_inbox`, `consumer_processed_events`, `consumer_dead_letters` |
+| Scenario Runner | Declarative experiments: events + optional bounded chaos fault + assertions on real DB state; saved scenarios and persisted JSON execution reports | `ScenarioRunner` + `ChaosCommandRepository` + `WorkbenchRepository` |
+| Dead Letter Queue | Inspect consumer dead letters, audited replay/skip with operator reason | `ConsumerDeadLetterApi` (`dlq:operator`) |
+| Observability | Live `/metrics`, OpenAPI document, operations links | `ReliabilityApiServer` |
+
+## Authentication and authorization
+
+The UI uses the same fail-closed token policy as the REST API (`Authorization: Bearer <token>`). Enter a token in the top bar (or click **Local demo** to use the loopback `local-demo-token`), then click **Connect**. The token is kept in `sessionStorage` only and never sent to third-party hosts.
+
+No new roles were added; the workbench reuses:
+
+- `events:read` — dashboard, event lists/inspection, collections/scenarios/runs read
+- `events:write` — publish events, save/update/delete collections and scenarios, run scenarios
+- `chaos:control` — create/update/run scenarios that inject a chaos fault
+- `dlq:operator` — consumer dead-letter replay/skip
+- `metrics:read` — `GET /metrics`
+
+Collections, scenarios and scenario runs are **principal-scoped**: a token belonging to another subject receives `404` when attempting to read or mutate them. Idempotency keys are also principal-scoped since `V012`.
+
+## Honest reliability framing
+
+- Delivery is **at-least-once** with transactional inbox deduplication (`consumer_inbox`), not exactly-once Kafka delivery. The inspector reports observed `businessEffectCount` and `duplicateBusinessEffects` from the database, not a formal proof of uniqueness for arbitrary external side effects.
+- Chaos faults are **application-level hooks** in the worker/publisher, not stopped Kafka brokers, network partitions, or database outages.
+- Scenario `max_recovery_ms` measures observed time to drain under a bounded fault; it is an operational recovery measurement, **not** a formal Lyapunov stability proof.
+- `POST /api/v1/events` writes to LYAPUNOV's own PostgreSQL transaction. It cannot atomically include a write to a separate business database; see [INTEGRATING_YOUR_APPLICATION.md](INTEGRATING_YOUR_APPLICATION.md).
+
+## Scenario definition format
+
+```json
+{
+  "events": [
+    {
+      "aggregateType": "ORDER",
+      "aggregateId": "order-1001",
+      "eventType": "ORDER_CREATED",
+      "payload": {"amount": 1250, "currency": "INR"}
+    }
+  ],
+  "faults": [{"fault": "WORKER_CRASH", "durationMillis": 300}],
+  "assertions": [
+    "all_events_published",
+    "no_missing_events",
+    "no_duplicate_database_effects",
+    "no_dead_letters",
+    "aggregate_sequence_preserved",
+    "max_recovery_ms:10000"
+  ],
+  "waitTimeoutMillis": 10000
+}
+```
+
+Supported assertions evaluate observed outbox, inbox, processing and dead-letter state. Supported faults are the existing chaos commands (`BROKER_OUTAGE`, `KAFKA_LAG`, `WORKER_CRASH`, `CONSUMER_STALL`); a scenario injects at most one bounded fault and clears it in a `finally` block so it cannot leak into subsequent work. Only declarative JSON is accepted — no arbitrary JavaScript or Python sandboxing is introduced.
+
+## Frontend development
+
+Built static assets are committed under `src/main/resources/workbench/` so Java-only Maven and Docker builds include the UI. To change the UI:
+
+```bash
+cd frontend
+npm ci
+npm test
+npm run build          # writes ../src/main/resources/workbench/
+```
+
+`npm run dev` runs Vite on `http://127.0.0.1:5173` and proxies `/api`, `/health` and `/metrics` to `127.0.0.1:8081`. For local dev servers, set `LYAPUNOV_WORKBENCH_CORS_ORIGINS` on the API (defaults to the loopback dev origins and `:8081`).
+
+The Java API serves static resources with `X-Content-Type-Options: nosniff`, a strict `Content-Security-Policy`, SPA fallback for client routes, path-traversal rejection, and an allowlist-based CORS policy. See `/api/v1/workbench/openapi.json` for the machine-readable contract.
+
+## Database schema (V013)
+
+`V013__workbench.sql` adds three principal-scoped tables:
+
+- `workbench_collections (id, principal, name, description, events jsonb, created_at, updated_at)`
+- `workbench_scenarios (id, principal, name, description, definition jsonb, created_at, updated_at)`
+- `workbench_scenario_runs (id, principal, scenario_id, scenario_name, correlation_id, verdict, duration_ms, report jsonb, started_at, finished_at)`
+
+`U013__workbench.sql` is the reviewed down script (see `db/rollback/index.txt` and [MIGRATIONS.md](MIGRATIONS.md)).

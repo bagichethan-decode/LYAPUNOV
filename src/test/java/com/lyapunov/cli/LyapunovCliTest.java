@@ -45,9 +45,10 @@ class LyapunovCliTest {
         int exitCode = commandLine(output, errors).execute("--version");
 
         assertEquals(0, exitCode);
+        String expected = LyapunovVersionProvider.version();
         assertTrue(
-            output.toString(StandardCharsets.UTF_8).contains("LYAPUNOV 0.2.0"),
-            "CLI version must match the pom.xml version (0.2.0)"
+            output.toString(StandardCharsets.UTF_8).contains("LYAPUNOV " + expected),
+            "CLI version must match lyapunov-version.properties (" + expected + ")"
         );
     }
 

@@ -18,6 +18,9 @@ duplicate `V009__*` migration files were removed in v0.2.0.
 | `V008` | `consumer_processed_events` projection |
 | `V009` | `chaos_commands` cross-process chaos control channel |
 | `V010` | `api_idempotency_keys` transactional REST idempotency records |
+| `V011` | `correlation_id` on outbox, history and consumer tables |
+| `V012` | Principal-scoped `api_idempotency_keys` primary key `(principal, scope, idempotency_key)` |
+| `V013` | Principal-scoped workbench collections, scenarios and scenario runs (`V013__workbench.sql`) |
 
 Every migration is idempotent (`CREATE TABLE IF NOT EXISTS`,
 `ADD COLUMN IF NOT EXISTS`, guarded `DO $$`), so fresh databases and pre-Flyway
@@ -51,20 +54,20 @@ $env:LYAPUNOV_JDBC_URL = "jdbc:postgresql://localhost:5432/lyapunov"
 $env:LYAPUNOV_DB_USER = "lyapunov"
 $env:LYAPUNOV_DB_PASSWORD = "password"
 $env:LYAPUNOV_DEPLOY_OPERATOR = "release-bot"
-java -cp target/lyapunov-0.2.0-all.jar com.lyapunov.schema.SchemaMigrationCli baseline
-java -cp target/lyapunov-0.2.0-all.jar com.lyapunov.schema.SchemaMigrationCli migrate
-java -cp target/lyapunov-0.2.0-all.jar com.lyapunov.schema.SchemaMigrationCli validate
+java -cp target/lyapunov-0.3.0-all.jar com.lyapunov.schema.SchemaMigrationCli baseline
+java -cp target/lyapunov-0.3.0-all.jar com.lyapunov.schema.SchemaMigrationCli migrate
+java -cp target/lyapunov-0.3.0-all.jar com.lyapunov.schema.SchemaMigrationCli validate
 ```
 
 `baseline` records version `0` ("Pre-Flyway bootstrap schema") without dropping
-data; `migrate` then applies V001–V010 idempotently and fills the audit history.
+data; `migrate` then applies V001–V013 idempotently and fills the audit history.
 
 ## Validation, drift and repair
 
 ```powershell
-java -cp target/lyapunov-0.2.0-all.jar com.lyapunov.schema.SchemaMigrationCli info
-java -cp target/lyapunov-0.2.0-all.jar com.lyapunov.schema.SchemaMigrationCli validate
-java -cp target/lyapunov-0.2.0-all.jar com.lyapunov.schema.SchemaMigrationCli repair
+java -cp target/lyapunov-0.3.0-all.jar com.lyapunov.schema.SchemaMigrationCli info
+java -cp target/lyapunov-0.3.0-all.jar com.lyapunov.schema.SchemaMigrationCli validate
+java -cp target/lyapunov-0.3.0-all.jar com.lyapunov.schema.SchemaMigrationCli repair
 ```
 
 `validate` runs Flyway checksum validation plus `SchemaDriftChecker` (missing
@@ -76,11 +79,11 @@ DBA approval.
 
 Flyway Community Edition does not include automated `undo`. Reviewed,
 destructive down scripts live in `src/main/resources/db/rollback/`
-(`U010__*.sql` … `U001__*.sql`) and are applied in reverse order:
+(`U013__*.sql` – `U001__*.sql`) and are applied in reverse order:
 
 ```powershell
 # Take and verify a backup first (docs/PRODUCTION_DEPLOYMENT.md).
-java -cp target/lyapunov-0.2.0-all.jar com.lyapunov.schema.SchemaMigrationCli rollback-to 009 --confirm-data-loss
+java -cp target/lyapunov-0.3.0-all.jar com.lyapunov.schema.SchemaMigrationCli rollback-to 009 --confirm-data-loss
 ```
 
 Rollback removes `flyway_schema_history` rows above the target, compacts

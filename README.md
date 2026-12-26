@@ -64,7 +64,7 @@ flowchart TD
 | `postgres` | 5432 | PostgreSQL 16; schema managed by Flyway migrations on service startup |
 | `kafka` | 9092 | Apache Kafka 3.7 (KRaft) |
 | `api` | 127.0.0.1:8080 | Health/readiness API (`/api/v1/health`, `/api/v1/health/ready`) |
-| `reliability-api` | 127.0.0.1:8081 | Event creation, dead-event listing, worker listing |
+| `reliability-api` | 127.0.0.1:8081 | Authenticated Reliability API + bundled v0.3.0 developer workbench UI at `/` |
 | `worker` | - | Outbox relay worker publishing to `lyapunov.events` |
 | `consumer` | - | Kafka inbox consumer processing into PostgreSQL |
 | `metrics-updater`, `node-exporter`, `prometheus`, `grafana` | 9100 / 9090 / 3000 | Worker metrics pipeline and dashboard |
@@ -79,7 +79,7 @@ See [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md) for the full service and co
 4. **Retries:** failed publications increment `retry_count` and are rescheduled with exponential backoff. After `LYAPUNOV_WORKER_MAX_RETRIES` the event becomes `DEAD` and blocks later sequence numbers for that aggregate until an operator retries or skips it.
 5. **Consumption:** `KafkaInboxConsumerCli` reads record headers, inserts `(consumer_name, event_id)` into `consumer_inbox`, writes the projection to `consumer_processed_events` on the same JDBC connection, and commits the Kafka offset only after the database transaction commits. Duplicate deliveries are detected and skipped.
 6. **Poison pills:** malformed records are dead-lettered immediately. Business failures increment a durable attempt counter in `consumer_dead_letters`; after `LYAPUNOV_CONSUMER_MAX_BUSINESS_ATTEMPTS` the offset is committed so the partition can continue.
-7. **Schema:** versioned Flyway migrations (`V001`–`V010` in `src/main/resources/db/migration/`) are the single source of truth. Services apply pending migrations at startup (`SchemaBootstrap` → `SchemaMigrationRunner`) under an advisory lock and verify schema drift; see [MIGRATIONS.md](docs/MIGRATIONS.md).
+7. **Schema:** versioned Flyway migrations (`V001`–`V013` in `src/main/resources/db/migration/`) are the single source of truth. Services apply pending migrations at startup (`SchemaBootstrap` → `SchemaMigrationRunner`) under an advisory lock and verify schema drift; see [MIGRATIONS.md](docs/MIGRATIONS.md).
 8. **Verification:** `ReliabilityVerifier` compares `outbox_events` against live Kafka headers and exits non-zero on missing, duplicate, unexpected, or out-of-order events. `ExperimentRunner` is a separate deterministic in-memory simulator.
 
 ## Fault Verification: Three Modes and Publish-Window Evidence
@@ -136,6 +136,10 @@ curl http://localhost:8080/api/v1/health
 curl http://localhost:8081/health
 ```
 
+### Open the developer workbench
+
+Browse to `http://127.0.0.1:8081/` and click **Local demo** (or enter your configured API token), then **Connect**. The React + TypeScript workbench provides a dashboard, event composer with JSON payload editing, principal-scoped event collections, an event lifecycle inspector, declarative scenario execution on the existing chaos engine, dead-letter operations and live metrics. Built static assets are bundled in the shaded JAR and Docker image, so no separate frontend service is required. See [docs/WORKBENCH.md](docs/WORKBENCH.md).
+
 ### Create an event and watch it flow
 
 ```bash
@@ -168,7 +172,7 @@ export LYAPUNOV_JDBC_URL='jdbc:postgresql://localhost:5432/lyapunov'
 export LYAPUNOV_DB_USER='lyapunov'
 export LYAPUNOV_DB_PASSWORD='password'
 
-JAR=target/lyapunov-0.2.0-all.jar
+JAR=target/lyapunov-0.3.0-all.jar
 java -cp "$JAR" com.lyapunov.sample.SampleOrderCli init
 java -cp "$JAR" com.lyapunov.sample.SampleOrderCli demo-atomicity
 java -cp "$JAR" com.lyapunov.sample.SampleOrderCli create order-sample-1 1250
@@ -212,7 +216,7 @@ export LYAPUNOV_DB_USER='lyapunov'
 export LYAPUNOV_DB_PASSWORD='password'
 export KAFKA_BOOTSTRAP_SERVERS='localhost:9092'
 
-java -cp target/lyapunov-0.2.0-all.jar \
+java -cp target/lyapunov-0.3.0-all.jar \
   com.lyapunov.evidence.ReliabilityEvidenceCli \
   --report-dir reports/evidence
 ```
@@ -241,7 +245,7 @@ Integration tests start real `postgres:16-alpine` and `apache/kafka:3.7.0` conta
 
 ```powershell
 .\mvnw.cmd -q -DskipTests package
-java -jar target/lyapunov-0.2.0-all.jar --help
+java -jar target/lyapunov-0.3.0-all.jar --help
 ```
 
 Commands:
@@ -260,7 +264,7 @@ lyapunov chaos arm BROKER_OUTAGE 5000 --by local-operator
 lyapunov chaos clear
 ```
 
-The CLI talks to the authenticated Reliability API (default `http://127.0.0.1:8081`, override with `--api-url` or `LYAPUNOV_API_URL`, and pass `--api-token` or `LYAPUNOV_API_TOKEN`; Compose defaults to `local-demo-token`). `lyapunov --version` reports `LYAPUNOV 0.2.0`, read from the Maven-filtered build version.
+The CLI talks to the authenticated Reliability API (default `http://127.0.0.1:8081`, override with `--api-url` or `LYAPUNOV_API_URL`, and pass `--api-token` or `LYAPUNOV_API_TOKEN`; Compose defaults to `local-demo-token`). `lyapunov --version` reports `LYAPUNOV 0.3.0`, read from the Maven-filtered build version.
 
 ### Monitoring
 
@@ -305,8 +309,8 @@ LYAPUNOV/
 │   ├── verifier/                # live verifier + simulation harness
 │   └── worker/                  # relay worker + Kafka publisher
 ├── src/main/resources/
-│   ├── db/migration/            # V001–V010 Flyway migrations
-│   ├── db/rollback/             # U001–U010 reviewed down scripts
+│   ├── db/migration/            # V001–V013 Flyway migrations
+│   ├── db/rollback/             # U001–U013 reviewed down scripts
 │   ├── logback.xml
 │   └── lyapunov-version.properties
 ├── src/test/                    # unit + Testcontainers integration tests
@@ -346,4 +350,4 @@ LYAPUNOV/
 - `InboxLoadBenchmark` measures database inbox operations only, not end-to-end pipeline throughput. Real-process evidence is measured separately by `ReliabilityEvidenceCli`.
 - Consumer dead-letter inspection, replay and skip are available through the authenticated REST API (`dlq:operator`) and the unified `lyapunov consumer-dead-letters` CLI; `ConsumerDeadLetterCli` remains a standalone local tool. See [docs/DEAD_LETTER_OPERATIONS.md](docs/DEAD_LETTER_OPERATIONS.md).
 - Chaos faults are bounded operational tests for local/staging environments. Do not arm `WORKER_CRASH` or `CONSUMER_STALL` against production services.
-- The project version is `0.2.0`; tagged releases are handled by [.github/workflows/release.yml](.github/workflows/release.yml).
+- The project version is `0.3.0`; tagged releases are handled by [.github/workflows/release.yml](.github/workflows/release.yml).
