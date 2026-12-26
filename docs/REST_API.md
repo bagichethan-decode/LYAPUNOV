@@ -124,7 +124,7 @@ DELETE /api/v1/chaos
 Commands are persisted in `chaos_commands` for cross-process synchronization. Fault duration is capped at 3,600,000 ms (1 hour). `requestedBy`, when supplied, must equal the authenticated principal. Faults are application-level hooks, not real infrastructure outages.
 
 
-### Workbench (v0.3.0)
+### Workbench (v0.3.1)
 Requires the existing scopes (no new roles). The workbench UI is served by the same server at / when bundled; CORS is restricted to LYAPUNOV_WORKBENCH_CORS_ORIGINS (default loopback dev ports + :8081).
 
 `	ext
@@ -141,7 +141,7 @@ GET  /api/v1/workbench/scenarios/runs/{id}
 GET  /api/v1/workbench/openapi.json
 `
 
-Collections/scenarios/runs are principal-scoped (a different authenticated principal cannot read or mutate them). Scenario runs execute bounded declarative experiments (events, optional single chaos fault, assertions) and persist an evidence report; assertions measure observed outbox/inbox/DLQ state and never claim exactly-once delivery.
+Collections/scenarios/runs are principal-scoped (a different authenticated principal cannot read or mutate them). Scenario runs execute bounded declarative experiments (events, optional single chaos fault, assertions) and persist an evidence report; assertions measure observed outbox/inbox/processed/DLQ state (`no_missing_events` and `no_duplicate_database_effects` require consumer processing) and never claim exactly-once delivery. See [WORKBENCH.md](WORKBENCH.md) for exact assertion semantics.
 
 ## Reliability guarantees
 

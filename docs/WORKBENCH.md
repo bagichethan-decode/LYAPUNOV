@@ -1,4 +1,4 @@
-# LYAPUNOV Developer Workbench (v0.3.0)
+# LYAPUNOV Developer Workbench (v0.3.1)
 
 The workbench is a "Postman for events" developer UI served directly by the authenticated Reliability API on `http://127.0.0.1:8081/` in the local Compose stack. It is a **thin UI over the existing reliability engine** — it does not introduce a new backend runtime, broker, or database.
 
@@ -60,7 +60,20 @@ Collections, scenarios and scenario runs are **principal-scoped**: a token belon
 }
 ```
 
-Supported assertions evaluate observed outbox, inbox, processing and dead-letter state. Supported faults are the existing chaos commands (`BROKER_OUTAGE`, `KAFKA_LAG`, `WORKER_CRASH`, `CONSUMER_STALL`); a scenario injects at most one bounded fault and clears it in a `finally` block so it cannot leak into subsequent work. Only declarative JSON is accepted — no arbitrary JavaScript or Python sandboxing is introduced.
+Supported assertions evaluate observed outbox, inbox, processing and dead-letter state:
+
+| Assertion | What it actually checks |
+| --- | --- |
+| `all_events_published` | Every enqueued event reached `PUBLISHED` in `outbox_events` within the observation window. Does **not** require consumer processing. |
+| `no_missing_events` | Every enqueued event reached `PUBLISHED` **and** has a `consumer_processed_events` row for `LYAPUNOV_CONSUMER_NAME`, with no `DEAD`/`FAILED`/`SKIPPED` outbox statuses. Fails when the consumer is stopped or lagging. |
+| `no_duplicate_database_effects` | Every enqueued event was processed by the consumer **and** the consumer inbox/projection shows at most one business effect per event. Fails with "Not verified" when the consumer did not process every event, so a stopped consumer cannot produce a false `PASS`. |
+| `no_dead_letters` | No `consumer_dead_letters` rows associated with the scenario's correlation ID (can be vacuously true if no consumer ran; pair it with `no_missing_events`). |
+| `aggregate_sequence_preserved` | Per-aggregate `outbox_events.sequence_number` values are contiguous (an outbox-level ordering check, not a consumer-side ordering proof). |
+| `max_recovery_ms:<budget>` | Observed elapsed time from scenario start until all events are observed settled (including consumer processing for `PUBLISHED` events) is within the budget. |
+
+`LYAPUNOV_CONSUMER_NAME` defaults to `lyapunov-consumer` on the API side; if you override the consumer's name in Compose, set the same value on `reliability-api` so `no_missing_events` and `no_duplicate_database_effects` query the right `consumer_processed_events` rows.
+
+Supported faults are the existing chaos commands (`BROKER_OUTAGE`, `KAFKA_LAG`, `WORKER_CRASH`, `CONSUMER_STALL`); a scenario injects at most one bounded fault and clears it in a `finally` block so it cannot leak into subsequent work. Only declarative JSON is accepted — no arbitrary JavaScript or Python sandboxing is introduced.
 
 ## Frontend development
 

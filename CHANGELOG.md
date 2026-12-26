@@ -4,6 +4,25 @@ All notable changes to LYAPUNOV are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-26
+
+Patch release fixing a false-positive scenario verdict in the v0.3.0 workbench runner.
+
+### Fixed
+
+- **`ScenarioRunner` now requires consumer processing**: `awaitObservation` waits for `consumer_processed_events` rows (for `LYAPUNOV_CONSUMER_NAME`, default `lyapunov-consumer`) before treating `PUBLISHED` events as settled; `no_missing_events` and `no_duplicate_database_effects` fail when the consumer does not process every enqueued event. Previously, a stopped consumer could still yield a `PASS` report, which contradicted honest reliability assessment.
+- Added `WorkbenchApiTest.scenarioFailsWhenNoConsumerProcessesTheEvent` and updated the existing scenario test's fake pipeline to simulate consumer processing.
+- `docker-compose.yml` passes `LYAPUNOV_CONSUMER_NAME` to `reliability-api` as well as `consumer` so custom consumer names stay aligned.
+
+### Documentation
+
+- `docs/WORKBENCH.md` and `docs/REST_API.md` document exact assertion semantics and the `LYAPUNOV_CONSUMER_NAME` requirement.
+
+### Verification
+
+- Java 21 `clean verify` passes (318 tests, 0 failures, 0 errors); frontend `npm ci`, `npm test` (4 tests) and `npm run build` pass; evidence harnesses `PASS`.
+- Live Compose check: with `consumer` stopped, a scenario with `no_missing_events` and `no_duplicate_database_effects` returns `FAIL`; with `consumer` running it returns `PASS`.
+
 ## [0.3.0] - 2026-12-26
 
 Developer Workbench Foundation: a "Postman for events" UI on top of the existing reliability engine, plus principal-scoped idempotency isolation. LYAPUNOV remains a local/demo reliability engineering platform; delivery is at-least-once with transactional inbox deduplication, chaos faults are application-level hooks, and measured recovery time is not a formal stability proof.

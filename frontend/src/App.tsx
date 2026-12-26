@@ -101,7 +101,7 @@ export function App() {
           ))}
         </nav>
         <div className="sidebar-footer">
-          <div>v0.3.0 · Java 21 + PostgreSQL + Kafka</div>
+          <div>v0.3.1 · Java 21 + PostgreSQL + Kafka</div>
           <div style={{ marginTop: 4 }}>
             At-least-once delivery · inbox deduplication
           </div>

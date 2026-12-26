@@ -474,7 +474,7 @@ final class WorkbenchApi {
               "openapi": "3.0.3",
               "info": {
                 "title": "LYAPUNOV Workbench API",
-                "version": "0.3.0",
+                "version": "0.3.1",
                 "description": "Event composer, inspector and declarative reliability scenarios on top of the LYAPUNOV engine."
               },
               "servers": [{"url": "/"}],

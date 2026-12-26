@@ -24,7 +24,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * End-to-end tests for the v0.3.0 workbench API, including principal isolation,
+ * End-to-end tests for the v0.3.1 workbench API, including principal isolation,
  * event inspection, collections, declarative scenarios and CORS.
  */
 class WorkbenchApiTest {
