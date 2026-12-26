@@ -1,25 +1,25 @@
 {
   "scenario" : "real-process-failure-recovery",
   "verdict" : "PASS",
-  "startedAt" : "2026-12-25T07:52:45.579609300Z",
-  "finishedAt" : "2026-12-25T07:53:10.616290200Z",
-  "elapsedMillis" : 25036,
+  "startedAt" : "2026-12-26T06:19:09.715349Z",
+  "finishedAt" : "2026-12-26T06:19:32.384654100Z",
+  "elapsedMillis" : 22669,
   "summary" : {
     "scenario" : "real-process failure and recovery",
     "workerId" : "lyapunov-evidence-worker",
-    "topic" : "lyapunov-evidence-ceb3037e-3c95-490a-b1a7-cfb47a1c54ab",
-    "classpath" : "lyapunov-0.2.0-all.jar",
+    "topic" : "lyapunov-evidence-c7fc082f-4bb4-4865-a98a-509314298ab8",
+    "classpath" : "lyapunov-0.3.0-all.jar",
     "expectedEvents" : 12
   },
   "metrics" : {
     "injectedRetryEvents" : 3,
     "maxRetryCount" : 1,
     "chaosExceptionFingerprints" : 3,
-    "outageRecoveryMillis" : 2131,
-    "restartRecoveryMillis" : 6647,
+    "outageRecoveryMillis" : 659,
+    "restartRecoveryMillis" : 6198,
     "workerCrashExitCode" : 70,
     "reliability" : true,
-    "outboxRetriesTotal" : 177,
+    "outboxRetriesTotal" : 183,
     "outboxDeadLetters" : 0,
     "consumerDeadLetters" : 0,
     "recoveryCandidates" : 0,
@@ -28,7 +28,7 @@
   "steps" : [ {
     "name" : "worker_start",
     "status" : "PASS",
-    "at" : "2026-12-25T07:52:56.303335500Z",
+    "at" : "2026-12-26T06:19:19.649333700Z",
     "details" : {
       "workerId" : "lyapunov-evidence-worker"
     },
@@ -36,106 +36,106 @@
   }, {
     "name" : "baseline_delivery",
     "status" : "PASS",
-    "at" : "2026-12-25T07:52:57.873077Z",
+    "at" : "2026-12-26T06:19:21.125323900Z",
     "details" : {
-      "publishedInDatabase" : true,
       "expected" : 6,
-      "observedInKafka" : 6
+      "observedInKafka" : 6,
+      "publishedInDatabase" : true
     },
     "note" : "Worker published events before any fault was injected"
   }, {
     "name" : "fault_armed_broker_outage",
     "status" : "PASS",
-    "at" : "2026-12-25T07:52:57.883789300Z",
+    "at" : "2026-12-26T06:19:21.135887600Z",
     "details" : {
-      "expiresAt" : "2026-12-25T07:53:01.873852Z",
       "fault" : "broker_outage",
       "durationMillis" : 4000,
-      "commandId" : 78
+      "commandId" : 82,
+      "expiresAt" : "2026-12-26T06:19:25.126506Z"
     },
     "note" : "Fault armed through the shared PostgreSQL control channel"
   }, {
     "name" : "fault_injected",
     "status" : "PASS",
-    "at" : "2026-12-25T07:52:59.744262900Z",
+    "at" : "2026-12-26T06:19:22.967845800Z",
     "details" : {
-      "expectedRetries" : 3,
-      "fault" : "broker_outage",
       "eventsRetried" : 3,
       "maxRetryCount" : 1,
-      "chaosExceptionFingerprints" : 3
+      "chaosExceptionFingerprints" : 3,
+      "expectedRetries" : 3,
+      "fault" : "broker_outage"
     },
     "note" : "Application-level broker-failure simulation caused ChaosException failures and persisted retries"
   }, {
     "name" : "fault_recovery",
     "status" : "PASS",
-    "at" : "2026-12-25T07:53:01.564522800Z",
+    "at" : "2026-12-26T06:19:23.321393200Z",
     "details" : {
+      "recoveryMillis" : 659,
+      "publishedInDatabase" : true,
       "expected" : 3,
-      "observedInKafka" : 3,
-      "recoveryMillis" : 2131,
-      "publishedInDatabase" : true
+      "observedInKafka" : 3
     },
     "note" : "Events retried and published after the fault was cleared"
   }, {
     "name" : "fault_armed_worker_crash",
     "status" : "PASS",
-    "at" : "2026-12-25T07:53:01.577766400Z",
+    "at" : "2026-12-26T06:19:23.328818900Z",
     "details" : {
-      "expiresAt" : "2026-12-25T07:53:05.564523Z",
       "fault" : "worker_crash",
       "durationMillis" : 4000,
-      "commandId" : 79
+      "commandId" : 83,
+      "expiresAt" : "2026-12-26T06:19:27.321393Z"
     },
     "note" : "Fault armed through the shared PostgreSQL control channel"
   }, {
     "name" : "process_crash",
     "status" : "PASS",
-    "at" : "2026-12-25T07:53:01.946868300Z",
+    "at" : "2026-12-26T06:19:24.287236400Z",
     "details" : {
-      "heartbeatStopped" : true,
       "exitCode" : 70,
       "processExited" : true,
-      "expectedExitCode" : 70
+      "expectedExitCode" : 70,
+      "heartbeatStopped" : true
     },
     "note" : "WORKER_CRASH exited the real worker process with the injected code"
   }, {
     "name" : "events_queued_while_process_down",
     "status" : "PASS",
-    "at" : "2026-12-25T07:53:03.021092400Z",
+    "at" : "2026-12-26T06:19:25.360120200Z",
     "details" : {
+      "workerRunning" : false,
       "statuses" : {
-        "e35f367f-f3b0-40f0-a7c8-9db3f680a1cd" : "PENDING",
-        "70e3dcbc-b15e-445c-8784-ea67d1f13595" : "PENDING",
-        "0acea4c2-e988-45fb-a66a-b68a6d0276d8" : "PENDING"
-      },
-      "workerRunning" : false
+        "17cdf6a7-f856-43b6-8243-600c3af95b6a" : "PENDING",
+        "20b62431-4a8f-4d79-bd72-d9d9202d46fa" : "PENDING",
+        "2fe9c807-65a2-4b4e-ba9a-e30c84cb6579" : "PENDING"
+      }
     },
     "note" : "Events remained safely in PostgreSQL while the worker was down"
   }, {
     "name" : "process_recovery",
     "status" : "PASS",
-    "at" : "2026-12-25T07:53:09.678685600Z",
+    "at" : "2026-12-26T06:19:31.571401800Z",
     "details" : {
-      "downWindowMillis" : 7732,
-      "expected" : 3,
       "publishedInDatabase" : true,
-      "recoveryMillis" : 6647,
+      "recoveryMillis" : 6198,
       "workerRestarted" : true,
-      "observedInKafka" : 3
+      "observedInKafka" : 3,
+      "downWindowMillis" : 7283,
+      "expected" : 3
     },
     "note" : "A fresh worker process drained the events queued while the worker was down"
   }, {
     "name" : "end_to_end_reliability",
     "status" : "PASS",
-    "at" : "2026-12-25T07:53:10.513805400Z",
+    "at" : "2026-12-26T06:19:32.297999800Z",
     "details" : {
-      "missing" : [ ],
-      "unexpected" : [ ],
       "orderingViolations" : [ ],
       "expectedCount" : 12,
       "observedCount" : 12,
-      "duplicates" : [ ]
+      "duplicates" : [ ],
+      "missing" : [ ],
+      "unexpected" : [ ]
     },
     "note" : "One copy of every injected event was observed in this run, in order; at-least-once delivery with inbox deduplication, not a general exactly-once Kafka guarantee"
   } ]

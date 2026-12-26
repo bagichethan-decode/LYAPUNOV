@@ -1,19 +1,19 @@
 {
   "scenario" : "publish-window-dedup",
   "verdict" : "PASS",
-  "startedAt" : "2026-12-25T07:53:19.339364900Z",
-  "finishedAt" : "2026-12-25T07:53:51.055589900Z",
-  "elapsedMillis" : 31716,
+  "startedAt" : "2026-12-26T06:18:35.891648600Z",
+  "finishedAt" : "2026-12-26T06:19:08.295809500Z",
+  "elapsedMillis" : 32404,
   "summary" : {
     "scenario" : "publish crash window and inbox deduplication",
     "workerId" : "lyapunov-publish-window-worker",
     "consumerName" : "lyapunov-publish-window-consumer",
-    "consumerGroupId" : "lyapunov-publish-window-verifier-328ad7e1-e479-4ffb-97d8-e7adf950f5bd",
-    "topic" : "lyapunov-publish-window-935ff744-eeb1-410b-a5b5-e7f52ac04e98",
-    "classpath" : "lyapunov-0.2.0-all.jar"
+    "consumerGroupId" : "lyapunov-publish-window-verifier-96116cf3-80bd-46e4-8a96-6036efd45969",
+    "topic" : "lyapunov-publish-window-e82fbc2f-1829-4ab6-954a-fc2b54ac85e3",
+    "classpath" : "lyapunov-0.3.0-all.jar"
   },
   "metrics" : {
-    "eventId" : "82daf318-0e2c-421e-9213-e057f6b47c2c",
+    "eventId" : "cdc9e52b-f249-4481-99fc-ab366a7e5cab",
     "kafkaCopies" : 2,
     "expectedCommittedOffset" : 2,
     "committedOffset" : 2,
@@ -26,14 +26,14 @@
     "heartbeatStopped" : true,
     "atLeastOnceObservedCopies" : 2,
     "deliveryGuarantee" : "at-least-once Kafka delivery with transactional inbox deduplication",
-    "crashWorkerLog" : "========================================\r\nLYAPUNOV OUTBOX RELAY WORKER\r\n========================================\r\nWorker ID: lyapunov-publish-window-worker\r\nInstance ID: ad684e71-1c2b-4081-a5b9-9f915de364cc\r\nDatabase: jdbc:postgresql://localhost:5432/lyapunov\r\nKafka: localhost:9092\r\nTopic: lyapunov-publish-window-935ff744-eeb1-410b-a5b5-e7f52ac04e98\r\nBatch size: 10\r\nMax retries: 8\r\n========================================\r\n13:23:27.984 INFO  org.flywaydb.core.FlywayExecutor - Database: jdbc:postgresql://localhost:5432/lyapunov (PostgreSQL 16.15)\r\n13:23:28.272 INFO  o.f.core.internal.command.DbValidate - Successfully validated 12 migrations (execution time 00:00.150s)\r\n13:23:28.352 INFO  o.f.core.internal.command.DbMigrate - Current version of schema \"public\": 011\r\n13:23:28.361 INFO  o.f.core.internal.command.DbMigrate - Schema \"public\" is up to date. No migration necessary.\r\n13:23:28.633 INFO  c.l.schema.SchemaMigrationRunner - Flyway migration complete: applied=0, version=null\r\nRelay worker started. Press Ctrl+C to stop.\r\n13:23:29.667 WARN  c.lyapunov.chaos.ChaosControlService - Chaos fault armed from database: fault=post_publish_crash expiresAt=2026-12-25T07:53:39.632902Z requestedBy=publish-window-evidence-cli\r\nChaos post_publish_crash injected; exiting with 70\r\nRelay worker stopped.\r\n",
-    "replayWorkerLog" : "========================================\r\nLYAPUNOV OUTBOX RELAY WORKER\r\n========================================\r\nWorker ID: lyapunov-publish-window-worker\r\nInstance ID: f3879ce8-5013-43f8-9766-14e88a2cda86\r\nDatabase: jdbc:postgresql://localhost:5432/lyapunov\r\nKafka: localhost:9092\r\nTopic: lyapunov-publish-window-935ff744-eeb1-410b-a5b5-e7f52ac04e98\r\nBatch size: 10\r\nMax retries: 8\r\n========================================\r\n13:23:41.182 INFO  org.flywaydb.core.FlywayExecutor - Database: jdbc:postgresql://localhost:5432/lyapunov (PostgreSQL 16.15)\r\n13:23:41.448 INFO  o.f.core.internal.command.DbValidate - Successfully validated 12 migrations (execution time 00:00.143s)\r\n13:23:41.509 INFO  o.f.core.internal.command.DbMigrate - Current version of schema \"public\": 011\r\n13:23:41.526 INFO  o.f.core.internal.command.DbMigrate - Schema \"public\" is up to date. No migration necessary.\r\n13:23:41.740 INFO  c.l.schema.SchemaMigrationRunner - Flyway migration complete: applied=0, version=null\r\nRelay worker started. Press Ctrl+C to stop.\r\n",
-    "consumerLog" : "========================================\r\nLYAPUNOV KAFKA INBOX CONSUMER\r\n========================================\r\nConsumer name: lyapunov-publish-window-consumer\r\nKafka group: lyapunov-publish-window-verifier-328ad7e1-e479-4ffb-97d8-e7adf950f5bd\r\nDatabase: jdbc:postgresql://localhost:5432/lyapunov\r\nKafka: localhost:9092\r\nTopic: lyapunov-publish-window-935ff744-eeb1-410b-a5b5-e7f52ac04e98\r\nMax business attempts: 5\r\nMax poll records: 10\r\nMax poll interval (ms): 300000\r\n========================================\r\n13:23:48.221 INFO  org.flywaydb.core.FlywayExecutor - Database: jdbc:postgresql://localhost:5432/lyapunov (PostgreSQL 16.15)\r\n13:23:48.500 INFO  o.f.core.internal.command.DbValidate - Successfully validated 12 migrations (execution time 00:00.172s)\r\n13:23:48.559 INFO  o.f.core.internal.command.DbMigrate - Current version of schema \"public\": 011\r\n13:23:48.566 INFO  o.f.core.internal.command.DbMigrate - Schema \"public\" is up to date. No migration necessary.\r\n13:23:48.769 INFO  c.l.schema.SchemaMigrationRunner - Flyway migration complete: applied=0, version=null\r\nInbox consumer started. Press Ctrl+C to stop.\r\n13:23:50.946 INFO  c.lyapunov.cli.KafkaInboxConsumerCli - Processed 2 Kafka record(s) for consumer=lyapunov-publish-window-consumer\r\n"
+    "crashWorkerLog" : "========================================\r\nLYAPUNOV OUTBOX RELAY WORKER\r\n========================================\r\nWorker ID: lyapunov-publish-window-worker\r\nInstance ID: dbb7d03d-4ac5-46cc-975f-fd6a42cd0450\r\nDatabase: jdbc:postgresql://localhost:5432/lyapunov\r\nKafka: localhost:9092\r\nTopic: lyapunov-publish-window-e82fbc2f-1829-4ab6-954a-fc2b54ac85e3\r\nBatch size: 10\r\nMax retries: 8\r\n========================================\r\n11:48:44.788 INFO  org.flywaydb.core.FlywayExecutor - Database: jdbc:postgresql://localhost:5432/lyapunov (PostgreSQL 16.15)\r\n11:48:45.081 INFO  o.f.core.internal.command.DbValidate - Successfully validated 14 migrations (execution time 00:00.167s)\r\n11:48:45.153 INFO  o.f.core.internal.command.DbMigrate - Current version of schema \"public\": 013\r\n11:48:45.167 INFO  o.f.core.internal.command.DbMigrate - Schema \"public\" is up to date. No migration necessary.\r\n11:48:45.398 INFO  c.l.schema.SchemaMigrationRunner - Flyway migration complete: applied=0, version=null\r\nRelay worker started. Press Ctrl+C to stop.\r\n11:48:46.374 WARN  c.lyapunov.chaos.ChaosControlService - Chaos fault armed from database: fault=post_publish_crash expiresAt=2026-12-26T06:18:56.330348Z requestedBy=publish-window-evidence-cli\r\nChaos post_publish_crash injected; exiting with 70\r\nRelay worker stopped.\r\n",
+    "replayWorkerLog" : "========================================\r\nLYAPUNOV OUTBOX RELAY WORKER\r\n========================================\r\nWorker ID: lyapunov-publish-window-worker\r\nInstance ID: 9fd5f3fb-bf48-40f3-8605-accaa2df280c\r\nDatabase: jdbc:postgresql://localhost:5432/lyapunov\r\nKafka: localhost:9092\r\nTopic: lyapunov-publish-window-e82fbc2f-1829-4ab6-954a-fc2b54ac85e3\r\nBatch size: 10\r\nMax retries: 8\r\n========================================\r\n11:48:57.878 INFO  org.flywaydb.core.FlywayExecutor - Database: jdbc:postgresql://localhost:5432/lyapunov (PostgreSQL 16.15)\r\n11:48:58.200 INFO  o.f.core.internal.command.DbValidate - Successfully validated 14 migrations (execution time 00:00.193s)\r\n11:48:58.270 INFO  o.f.core.internal.command.DbMigrate - Current version of schema \"public\": 013\r\n11:48:58.282 INFO  o.f.core.internal.command.DbMigrate - Schema \"public\" is up to date. No migration necessary.\r\n11:48:58.550 INFO  c.l.schema.SchemaMigrationRunner - Flyway migration complete: applied=0, version=null\r\nRelay worker started. Press Ctrl+C to stop.\r\n",
+    "consumerLog" : "========================================\r\nLYAPUNOV KAFKA INBOX CONSUMER\r\n========================================\r\nConsumer name: lyapunov-publish-window-consumer\r\nKafka group: lyapunov-publish-window-verifier-96116cf3-80bd-46e4-8a96-6036efd45969\r\nDatabase: jdbc:postgresql://localhost:5432/lyapunov\r\nKafka: localhost:9092\r\nTopic: lyapunov-publish-window-e82fbc2f-1829-4ab6-954a-fc2b54ac85e3\r\nMax business attempts: 5\r\nMax poll records: 10\r\nMax poll interval (ms): 300000\r\n========================================\r\n11:49:05.157 INFO  org.flywaydb.core.FlywayExecutor - Database: jdbc:postgresql://localhost:5432/lyapunov (PostgreSQL 16.15)\r\n11:49:05.482 INFO  o.f.core.internal.command.DbValidate - Successfully validated 14 migrations (execution time 00:00.184s)\r\n11:49:05.556 INFO  o.f.core.internal.command.DbMigrate - Current version of schema \"public\": 013\r\n11:49:05.567 INFO  o.f.core.internal.command.DbMigrate - Schema \"public\" is up to date. No migration necessary.\r\n11:49:05.857 INFO  c.l.schema.SchemaMigrationRunner - Flyway migration complete: applied=0, version=null\r\nInbox consumer started. Press Ctrl+C to stop.\r\n11:49:08.239 INFO  c.lyapunov.cli.KafkaInboxConsumerCli - Processed 2 Kafka record(s) for consumer=lyapunov-publish-window-consumer\r\n"
   },
   "steps" : [ {
     "name" : "worker_start",
     "status" : "PASS",
-    "at" : "2026-12-25T07:53:29.630702400Z",
+    "at" : "2026-12-26T06:18:46.328589800Z",
     "details" : {
       "workerId" : "lyapunov-publish-window-worker"
     },
@@ -41,72 +41,72 @@
   }, {
     "name" : "fault_armed_post_publish_crash",
     "status" : "PASS",
-    "at" : "2026-12-25T07:53:29.649032400Z",
+    "at" : "2026-12-26T06:18:46.342178Z",
     "details" : {
-      "expiresAt" : "2026-12-25T07:53:39.632902Z",
       "durationMillis" : 10000,
+      "expiresAt" : "2026-12-26T06:18:56.330348Z",
       "fault" : "post_publish_crash"
     },
     "note" : "Armed a fatal fault in the shared PostgreSQL chaos channel"
   }, {
     "name" : "crash_before_publication",
     "status" : "PASS",
-    "at" : "2026-12-25T07:53:30.804386800Z",
+    "at" : "2026-12-26T06:18:47.434471100Z",
     "details" : {
-      "processExited" : true,
-      "outboxStatus" : "CLAIMED",
-      "heartbeatStopped" : true,
-      "expectedExitCode" : 70,
       "exitCode" : 70,
+      "expectedExitCode" : 70,
+      "heartbeatStopped" : true,
+      "outboxStatus" : "CLAIMED",
+      "processExited" : true,
       "retryCount" : 0
     },
     "note" : "Worker died after the fault; PostgreSQL had not marked the event PUBLISHED"
   }, {
     "name" : "kafka_accepted_before_publication",
     "status" : "PASS",
-    "at" : "2026-12-25T07:53:31.938892Z",
+    "at" : "2026-12-26T06:18:48.758610400Z",
     "details" : {
-      "outboxStatus" : "CLAIMED",
+      "eventId" : "cdc9e52b-f249-4481-99fc-ab366a7e5cab",
       "observedInKafka" : 1,
-      "eventId" : "82daf318-0e2c-421e-9213-e057f6b47c2c"
+      "outboxStatus" : "CLAIMED"
     },
     "note" : "Kafka had already acknowledged the record when the worker died"
   }, {
     "name" : "lease_expired_for_replay",
     "status" : "PASS",
-    "at" : "2026-12-25T07:53:37.740778600Z",
+    "at" : "2026-12-26T06:18:54.332230300Z",
     "details" : {
-      "leaseExpired" : true,
-      "eventId" : "82daf318-0e2c-421e-9213-e057f6b47c2c"
+      "eventId" : "cdc9e52b-f249-4481-99fc-ab366a7e5cab",
+      "leaseExpired" : true
     },
     "note" : "The abandoned claim became eligible for another worker cycle"
   }, {
     "name" : "replay_published",
     "status" : "PASS",
-    "at" : "2026-12-25T07:53:43.706679200Z",
+    "at" : "2026-12-26T06:19:00.521313700Z",
     "details" : {
-      "outboxStatus" : "PUBLISHED",
       "workerRestarted" : true,
+      "outboxStatus" : "PUBLISHED",
       "publishedInDatabase" : true
     },
     "note" : "A fresh worker republished the event after the lease expired"
   }, {
     "name" : "duplicate_kafka_delivery",
     "status" : "PASS",
-    "at" : "2026-12-25T07:53:44.409705200Z",
+    "at" : "2026-12-26T06:19:01.258216100Z",
     "details" : {
-      "kafkaCopies" : 2,
+      "eventId" : "cdc9e52b-f249-4481-99fc-ab366a7e5cab",
       "allCopiesHaveSameEventId" : true,
-      "eventId" : "82daf318-0e2c-421e-9213-e057f6b47c2c"
+      "kafkaCopies" : 2
     },
     "note" : "Kafka delivered the same event twice because publication was not committed before the crash"
   }, {
     "name" : "consumer_committed_both_copies",
     "status" : "PASS",
-    "at" : "2026-12-25T07:53:50.986170600Z",
+    "at" : "2026-12-26T06:19:08.248576400Z",
     "details" : {
-      "consumerGroupId" : "lyapunov-publish-window-verifier-328ad7e1-e479-4ffb-97d8-e7adf950f5bd",
-      "topic" : "lyapunov-publish-window-935ff744-eeb1-410b-a5b5-e7f52ac04e98",
+      "consumerGroupId" : "lyapunov-publish-window-verifier-96116cf3-80bd-46e4-8a96-6036efd45969",
+      "topic" : "lyapunov-publish-window-e82fbc2f-1829-4ab6-954a-fc2b54ac85e3",
       "partition" : 0,
       "kafkaCopies" : 2,
       "expectedCommittedOffset" : 2,
@@ -116,14 +116,14 @@
   }, {
     "name" : "single_business_effect",
     "status" : "PASS",
-    "at" : "2026-12-25T07:53:51.011242400Z",
+    "at" : "2026-12-26T06:19:08.262326600Z",
     "details" : {
-      "processedInboxRows" : 1,
-      "expectedCommittedOffset" : 2,
-      "committedOffset" : 2,
-      "businessEffects" : 1,
+      "consumerCommittedBothCopies" : true,
       "kafkaCopies" : 2,
-      "consumerCommittedBothCopies" : true
+      "businessEffects" : 1,
+      "committedOffset" : 2,
+      "expectedCommittedOffset" : 2,
+      "processedInboxRows" : 1
     },
     "note" : "After committing both Kafka copies, the transactional inbox had applied the event only once"
   } ]
