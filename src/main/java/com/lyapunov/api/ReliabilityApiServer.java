@@ -180,8 +180,8 @@ public final class ReliabilityApiServer implements AutoCloseable {
         String resource = rawPath == null || rawPath.equals("/")
             ? "index.html"
             : rawPath.substring(1);
-        boolean isAsset = resource.contains(".");
         String safePath = resource.replace('\\', '/');
+        boolean isAsset = !safePath.equals("index.html") && safePath.contains(".");
         if (safePath.contains("..") || !safePath.matches("[A-Za-z0-9._/-]+")) {
             sendError(exchange, 400, "INVALID_REQUEST", "Invalid resource path");
             exchange.close();

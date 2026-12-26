@@ -370,6 +370,36 @@ class WorkbenchApiTest {
     }
 
     @Test
+    void staticWorkbenchUiIsServedWithSecurityHeaders() throws Exception {
+        HttpResponse<String> index = client.send(
+            HttpRequest.newBuilder().uri(URI.create(baseUrl + "/")).GET().build(),
+            HttpResponse.BodyHandlers.ofString()
+        );
+        assertEquals(200, index.statusCode());
+        assertTrue(index.body().contains("LYAPUNOV"));
+        assertTrue(index.headers().firstValue("Content-Security-Policy").isPresent());
+        assertTrue(index.headers().firstValue("X-Content-Type-Options").orElse("")
+            .equals("nosniff"));
+
+        String assetPath = java.util.regex.Pattern
+            .compile("src=\"/(assets/[^\"]+\\.js)\"")
+            .matcher(index.body())
+            .results()
+            .map(match -> match.group(1))
+            .findFirst()
+            .orElseThrow();
+        HttpResponse<String> asset = client.send(
+            HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + "/" + assetPath))
+                .GET().build(),
+            HttpResponse.BodyHandlers.ofString()
+        );
+        assertEquals(200, asset.statusCode());
+        assertTrue(asset.headers().firstValue("Content-Type").orElse("")
+            .startsWith("application/javascript"));
+    }
+
+    @Test
     void staticUiRejectsPathTraversal() throws Exception {
         HttpResponse<String> traversal = client.send(
             HttpRequest.newBuilder()
