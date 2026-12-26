@@ -2,16 +2,16 @@
 LYAPUNOV OUTBOX RELAY WORKER
 ========================================
 Worker ID: lyapunov-publish-window-worker
-Instance ID: 9fd5f3fb-bf48-40f3-8605-accaa2df280c
+Instance ID: a6a79bad-7fcb-42af-b06e-a7529ceb205a
 Database: jdbc:postgresql://localhost:5432/lyapunov
 Kafka: localhost:9092
-Topic: lyapunov-publish-window-e82fbc2f-1829-4ab6-954a-fc2b54ac85e3
+Topic: lyapunov-publish-window-7cff3010-04e2-4042-9d67-6f726144fe2f
 Batch size: 10
 Max retries: 8
 ========================================
-11:48:57.878 INFO  org.flywaydb.core.FlywayExecutor - Database: jdbc:postgresql://localhost:5432/lyapunov (PostgreSQL 16.15)
-11:48:58.200 INFO  o.f.core.internal.command.DbValidate - Successfully validated 14 migrations (execution time 00:00.193s)
-11:48:58.270 INFO  o.f.core.internal.command.DbMigrate - Current version of schema "public": 013
-11:48:58.282 INFO  o.f.core.internal.command.DbMigrate - Schema "public" is up to date. No migration necessary.
-11:48:58.550 INFO  c.l.schema.SchemaMigrationRunner - Flyway migration complete: applied=0, version=null
+13:31:39.012 INFO  org.flywaydb.core.FlywayExecutor - Database: jdbc:postgresql://localhost:5432/lyapunov (PostgreSQL 16.15)
+13:31:39.282 INFO  o.f.core.internal.command.DbValidate - Successfully validated 14 migrations (execution time 00:00.170s)
+13:31:39.342 INFO  o.f.core.internal.command.DbMigrate - Current version of schema "public": 013
+13:31:39.364 INFO  o.f.core.internal.command.DbMigrate - Schema "public" is up to date. No migration necessary.
+13:31:39.636 INFO  c.l.schema.SchemaMigrationRunner - Flyway migration complete: applied=0, version=null
 Relay worker started. Press Ctrl+C to stop.

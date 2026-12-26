@@ -2,19 +2,19 @@
 LYAPUNOV OUTBOX RELAY WORKER
 ========================================
 Worker ID: lyapunov-publish-window-worker
-Instance ID: dbb7d03d-4ac5-46cc-975f-fd6a42cd0450
+Instance ID: 624597a9-891d-4763-99c0-1fa6d9d376aa
 Database: jdbc:postgresql://localhost:5432/lyapunov
 Kafka: localhost:9092
-Topic: lyapunov-publish-window-e82fbc2f-1829-4ab6-954a-fc2b54ac85e3
+Topic: lyapunov-publish-window-7cff3010-04e2-4042-9d67-6f726144fe2f
 Batch size: 10
 Max retries: 8
 ========================================
-11:48:44.788 INFO  org.flywaydb.core.FlywayExecutor - Database: jdbc:postgresql://localhost:5432/lyapunov (PostgreSQL 16.15)
-11:48:45.081 INFO  o.f.core.internal.command.DbValidate - Successfully validated 14 migrations (execution time 00:00.167s)
-11:48:45.153 INFO  o.f.core.internal.command.DbMigrate - Current version of schema "public": 013
-11:48:45.167 INFO  o.f.core.internal.command.DbMigrate - Schema "public" is up to date. No migration necessary.
-11:48:45.398 INFO  c.l.schema.SchemaMigrationRunner - Flyway migration complete: applied=0, version=null
+13:31:26.101 INFO  org.flywaydb.core.FlywayExecutor - Database: jdbc:postgresql://localhost:5432/lyapunov (PostgreSQL 16.15)
+13:31:26.366 INFO  o.f.core.internal.command.DbValidate - Successfully validated 14 migrations (execution time 00:00.156s)
+13:31:26.424 INFO  o.f.core.internal.command.DbMigrate - Current version of schema "public": 013
+13:31:26.432 INFO  o.f.core.internal.command.DbMigrate - Schema "public" is up to date. No migration necessary.
+13:31:26.634 INFO  c.l.schema.SchemaMigrationRunner - Flyway migration complete: applied=0, version=null
 Relay worker started. Press Ctrl+C to stop.
-11:48:46.374 WARN  c.lyapunov.chaos.ChaosControlService - Chaos fault armed from database: fault=post_publish_crash expiresAt=2026-12-26T06:18:56.330348Z requestedBy=publish-window-evidence-cli
+13:31:27.688 WARN  c.lyapunov.chaos.ChaosControlService - Chaos fault armed from database: fault=post_publish_crash expiresAt=2026-12-26T08:01:37.570373Z requestedBy=publish-window-evidence-cli
 Chaos post_publish_crash injected; exiting with 70
 Relay worker stopped.

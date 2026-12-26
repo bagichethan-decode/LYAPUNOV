@@ -2,18 +2,18 @@
 LYAPUNOV KAFKA INBOX CONSUMER
 ========================================
 Consumer name: lyapunov-publish-window-consumer
-Kafka group: lyapunov-publish-window-verifier-96116cf3-80bd-46e4-8a96-6036efd45969
+Kafka group: lyapunov-publish-window-verifier-b3b5022d-63b6-4b58-add2-a8bfca849662
 Database: jdbc:postgresql://localhost:5432/lyapunov
 Kafka: localhost:9092
-Topic: lyapunov-publish-window-e82fbc2f-1829-4ab6-954a-fc2b54ac85e3
+Topic: lyapunov-publish-window-7cff3010-04e2-4042-9d67-6f726144fe2f
 Max business attempts: 5
 Max poll records: 10
 Max poll interval (ms): 300000
 ========================================
-11:49:05.157 INFO  org.flywaydb.core.FlywayExecutor - Database: jdbc:postgresql://localhost:5432/lyapunov (PostgreSQL 16.15)
-11:49:05.482 INFO  o.f.core.internal.command.DbValidate - Successfully validated 14 migrations (execution time 00:00.184s)
-11:49:05.556 INFO  o.f.core.internal.command.DbMigrate - Current version of schema "public": 013
-11:49:05.567 INFO  o.f.core.internal.command.DbMigrate - Schema "public" is up to date. No migration necessary.
-11:49:05.857 INFO  c.l.schema.SchemaMigrationRunner - Flyway migration complete: applied=0, version=null
+13:31:46.014 INFO  org.flywaydb.core.FlywayExecutor - Database: jdbc:postgresql://localhost:5432/lyapunov (PostgreSQL 16.15)
+13:31:46.305 INFO  o.f.core.internal.command.DbValidate - Successfully validated 14 migrations (execution time 00:00.179s)
+13:31:46.368 INFO  o.f.core.internal.command.DbMigrate - Current version of schema "public": 013
+13:31:46.375 INFO  o.f.core.internal.command.DbMigrate - Schema "public" is up to date. No migration necessary.
+13:31:46.584 INFO  c.l.schema.SchemaMigrationRunner - Flyway migration complete: applied=0, version=null
 Inbox consumer started. Press Ctrl+C to stop.
-11:49:08.239 INFO  c.lyapunov.cli.KafkaInboxConsumerCli - Processed 2 Kafka record(s) for consumer=lyapunov-publish-window-consumer
+13:31:48.732 INFO  c.lyapunov.cli.KafkaInboxConsumerCli - Processed 2 Kafka record(s) for consumer=lyapunov-publish-window-consumer
