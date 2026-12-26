@@ -53,6 +53,9 @@ public final class ScenarioRunner {
     private final DataSource dataSource;
     private final OutboxRepository outboxRepository;
     private final ChaosCommandRepository chaosRepository;
+    private final String consumerName = com.lyapunov.config.Env.get(
+        "LYAPUNOV_CONSUMER_NAME", "lyapunov-consumer"
+    );
 
     public ScenarioRunner(DataSource dataSource) {
         this.dataSource = Objects.requireNonNull(dataSource, "dataSource must not be null");
@@ -306,10 +309,13 @@ public final class ScenarioRunner {
         long deadline = System.nanoTime() + Duration.ofMillis(waitMillis).toNanos();
         while (true) {
             List<ObjectNode> observed = readEvents(ids);
+            Set<UUID> processed = processedIds(ids);
             boolean settled = observed.size() == ids.size()
                 && observed.stream().allMatch(row -> {
                     String status = row.path("status").asText();
-                    return "PUBLISHED".equals(status)
+                    // PUBLISHED alone is not done: the consumer must process it.
+                    return ("PUBLISHED".equals(status)
+                            && processed.contains(UUID.fromString(row.path("id").asText())))
                         || "DEAD".equals(status)
                         || "FAILED".equals(status)
                         || "SKIPPED".equals(status);
@@ -319,6 +325,25 @@ public final class ScenarioRunner {
             }
             Thread.sleep(POLL_INTERVAL_MILLIS);
         }
+    }
+
+    private Set<UUID> processedIds(List<UUID> ids) throws SQLException {
+        Set<UUID> processed = new java.util.HashSet<>();
+        String sql = "SELECT event_id FROM consumer_processed_events "
+            + "WHERE consumer_name = ? AND event_id = ?";
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement statement = conn.prepareStatement(sql)) {
+            for (UUID id : ids) {
+                statement.setString(1, consumerName);
+                statement.setObject(2, id);
+                try (ResultSet result = statement.executeQuery()) {
+                    if (result.next()) {
+                        processed.add(id);
+                    }
+                }
+            }
+        }
+        return processed;
     }
 
     private List<ObjectNode> readEvents(List<UUID> ids) throws SQLException {
@@ -375,6 +400,8 @@ public final class ScenarioRunner {
             byId.put(UUID.fromString(row.path("id").asText()), row);
         }
         List<ObjectNode> results = new ArrayList<>();
+        int processedCount = processedIds(new ArrayList<>(byId.keySet())).size();
+        boolean allProcessed = processedCount == events.size();
         for (String assertion : assertions) {
             ObjectNode result = JSON.createObjectNode();
             result.put("assertion", assertion);
@@ -396,19 +423,22 @@ public final class ScenarioRunner {
                             return "DEAD".equals(status) || "FAILED".equals(status)
                                 || "SKIPPED".equals(status);
                         }).count();
-                    passed = byId.size() == events.size() && terminalFailures == 0;
+                    passed = allProcessed && terminalFailures == 0;
                     explanation = passed
-                        ? "Every enqueued event is present in outbox_events with no terminal failures."
-                        : "Missing or terminally failed events were detected.";
+                        ? "Every enqueued event was processed by consumer " + consumerName + "."
+                        : "Consumer " + consumerName + " processed " + processedCount
+                            + " of " + events.size() + " events within the wait window.";
                 }
                 case "no_duplicate_database_effects" -> {
                     int duplicates = countDuplicateBusinessEffects(
                         new ArrayList<>(byId.keySet())
                     );
-                    passed = duplicates == 0;
-                    explanation = duplicates == 0
-                        ? "Consumer inbox/projection shows at most one business effect per (consumer, event)."
-                        : "Detected " + duplicates + " duplicate business projection row(s).";
+                    passed = allProcessed && duplicates == 0;
+                    explanation = passed
+                        ? "One projection row per event. This does not redeliver messages."
+                        : !allProcessed
+                            ? "Not verified: the consumer did not process every event."
+                            : "Detected " + duplicates + " duplicate business projection row(s).";
                 }
                 case "no_dead_letters" -> {
                     int deadLetters = countDeadLetters(

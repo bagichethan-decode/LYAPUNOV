@@ -313,10 +313,12 @@ class WorkbenchApiTest {
             "/api/v1/workbench/scenarios", "bob-token"
         ).body()).path("count").asInt());
 
+        Thread pipeline = fakePipeline(true);
         HttpResponse<String> run = post(
             "/api/v1/workbench/scenarios/run", "alice-token",
             "{\"scenarioId\":\"" + scenarioId + "\"}"
         );
+        pipeline.join();
         assertEquals(200, run.statusCode());
         JsonNode report = JSON.readTree(run.body());
         assertEquals("PASS", report.path("verdict").asText());
@@ -367,6 +369,64 @@ class WorkbenchApiTest {
         assertTrue(JSON.readTree(get(
             "/api/v1/workbench/dashboard", "alice-token"
         ).body()).path("activeChaos").path("fault").isNull());
+    }
+
+    /** Stands in for the relay, and optionally the consumer, for 1.5 seconds. */
+    private Thread fakePipeline(boolean consume) {
+        Thread thread = new Thread(() -> {
+            long deadline = System.nanoTime() + Duration.ofMillis(1500).toNanos();
+            while (System.nanoTime() < deadline) {
+                try (Connection conn = dataSource.getConnection();
+                     Statement statement = conn.createStatement()) {
+                    statement.executeUpdate("UPDATE outbox_events SET status = 'PUBLISHED'");
+                    if (consume) {
+                        statement.executeUpdate("""
+                            INSERT INTO consumer_processed_events
+                                (consumer_name, event_id, event_type)
+                            SELECT 'lyapunov-consumer', id, event_type FROM outbox_events
+                            ON CONFLICT DO NOTHING
+                            """);
+                    }
+                    Thread.sleep(50);
+                } catch (Exception failure) {
+                    throw new IllegalStateException(failure);
+                }
+            }
+        });
+        thread.start();
+        return thread;
+    }
+
+    @Test
+    void scenarioFailsWhenNoConsumerProcessesTheEvent() throws Exception {
+        String body = """
+            {
+              "name": "Consumer down",
+              "definition": {
+                "events": [{
+                  "aggregateType": "ORDER",
+                  "aggregateId": "consumer-down-1",
+                  "eventType": "ORDER_CREATED",
+                  "payload": {"ok": true}
+                }],
+                "assertions": ["no_missing_events", "no_duplicate_database_effects"],
+                "waitTimeoutMillis": 1000
+              }
+            }
+            """;
+        // Healthy relay, stopped consumer: publish, never process.
+        Thread pipeline = fakePipeline(false);
+        HttpResponse<String> run = post(
+            "/api/v1/workbench/scenarios/run", "alice-token", body
+        );
+        pipeline.join();
+
+        JsonNode report = JSON.readTree(run.body());
+        assertEquals(1, report.path("metrics").path("publishedCount").asInt());
+        assertEquals("FAIL", report.path("verdict").asText());
+        for (JsonNode assertion : report.path("assertions")) {
+            assertFalse(assertion.path("passed").asBoolean(), assertion.toString());
+        }
     }
 
     @Test
