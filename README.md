@@ -190,7 +190,18 @@ docker compose run --rm --no-deps \
   consumer
 ```
 
-Exit code `0` means `RELIABLE : true`; `1` means missing, duplicate, unexpected, or out-of-order events were detected. Run it after the worker has drained the outbox.
+Exit code `0` means `RELIABLE : true`; `1` means missing, duplicate, unexpected, or out-of-order events were detected. Run it after the worker has drained the outbox. The verifier always reads the topic to its end offsets.
+
+By default it compares the whole `outbox_events` table against the configured topic (`Scope : whole table`). Evidence harnesses and other runs write their own generated Kafka topics while sharing the same database, so those rows appear as missing when checking `lyapunov.events`. To verify one run, set `LYAPUNOV_VERIFIER_CORRELATION_ID` to compare only outbox rows with that `correlation_id` against Kafka records carrying the matching `lyapunov-correlation-id` header:
+
+```bash
+docker compose run --rm --no-deps \
+  -e JAVA_MAIN_CLASS=com.lyapunov.verifier.ReliabilityVerifier \
+  -e LYAPUNOV_VERIFIER_CORRELATION_ID=<correlation-id> \
+  consumer
+```
+
+A scoped check fails when no outbox rows match the ID, and still counts `PENDING` and `DEAD` rows as missing.
 
 ### Run the deterministic simulation
 

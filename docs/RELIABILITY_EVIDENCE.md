@@ -11,6 +11,8 @@ LYAPUNOV has three distinct verification modes plus a publish-window evidence ha
 
 The last two modes are real-process evidence. They launch `OutboxRelayWorkerCli` and, for the publish-window scenario, `KafkaInboxConsumerCli` with `ProcessBuilder`, inject faults through PostgreSQL `chaos_commands`, observe durable state in PostgreSQL, verify Kafka with fresh consumer groups, and write JSON/Markdown evidence.
 
+Because the evidence harnesses share `outbox_events` but publish to unique generated Kafka topics, check a specific run with `LYAPUNOV_VERIFIER_CORRELATION_ID=<id>` on `ReliabilityVerifier`. That scopes both the outbox query and the Kafka `lyapunov-correlation-id` header to one ID, fails if no outbox rows match, and still counts `PENDING` and `DEAD` rows as missing. Unset keeps the default whole-table scope (`Scope : whole table`). Both modes read the topic to its end offsets.
+
 ---
 
 ## Prerequisites

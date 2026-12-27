@@ -21,10 +21,15 @@ import java.util.Properties;
  *
  * <p>{@code KafkaEventPublisher} writes event metadata into Kafka record
  * headers ({@code lyapunov-event-id}, {@code lyapunov-aggregate-type},
- * {@code lyapunov-aggregate-id}, {@code lyapunov-sequence}) and sends the
- * business payload as the record value. This observer reads that metadata from
- * the headers; the record value is an arbitrary application payload and is not
- * expected to contain an event envelope.
+ * {@code lyapunov-aggregate-id}, {@code lyapunov-sequence}, and optionally
+ * {@code lyapunov-correlation-id}) and sends the business payload as the record
+ * value. This observer reads that metadata from the headers; the record value
+ * is an arbitrary application payload and is not expected to contain an event
+ * envelope.
+ *
+ * <p>When a correlation ID is supplied, only records carrying the matching
+ * {@code lyapunov-correlation-id} header are observed; other records are
+ * ignored while the topic is still read to its end.
  */
 public class KafkaEventObserver implements AutoCloseable {
 
@@ -32,21 +37,40 @@ public class KafkaEventObserver implements AutoCloseable {
     public static final String AGGREGATE_TYPE_HEADER = "lyapunov-aggregate-type";
     public static final String AGGREGATE_ID_HEADER = "lyapunov-aggregate-id";
     public static final String SEQUENCE_HEADER = "lyapunov-sequence";
+    public static final String CORRELATION_ID_HEADER = "lyapunov-correlation-id";
 
     private final Consumer<String, String> consumer;
+    private final String correlationId;
 
     public KafkaEventObserver(
             String bootstrapServers,
             String groupId,
             String topic) {
-        this(createConsumer(bootstrapServers, groupId), topic);
+        this(bootstrapServers, groupId, topic, null);
+    }
+
+    public KafkaEventObserver(
+            String bootstrapServers,
+            String groupId,
+            String topic,
+            String correlationId) {
+        this(createConsumer(bootstrapServers, groupId), topic, correlationId);
     }
 
     KafkaEventObserver(Consumer<String, String> consumer, String topic) {
+        this(consumer, topic, null);
+    }
+
+    KafkaEventObserver(
+            Consumer<String, String> consumer,
+            String topic,
+            String correlationId) {
         this.consumer = Objects.requireNonNull(consumer, "consumer must not be null");
         if (topic == null || topic.isBlank()) {
             throw new IllegalArgumentException("topic must not be blank");
         }
+        this.correlationId = correlationId == null || correlationId.isBlank()
+                ? null : correlationId.trim();
         this.consumer.subscribe(List.of(topic));
     }
 
@@ -108,6 +132,9 @@ public class KafkaEventObserver implements AutoCloseable {
                             : remaining;
 
             for (ConsumerRecord<String, String> record : consumer.poll(pollTimeout)) {
+                if (!inScope(record)) {
+                    continue;
+                }
                 events.add(parse(record));
 
                 if (events.size() >= expectedCount) {
@@ -138,6 +165,9 @@ public class KafkaEventObserver implements AutoCloseable {
         while (System.nanoTime() < deadline) {
             for (ConsumerRecord<String, String> record
                     : consumer.poll(Duration.ofMillis(200))) {
+                if (!inScope(record)) {
+                    continue;
+                }
                 events.add(parse(record));
             }
 
@@ -155,6 +185,17 @@ public class KafkaEventObserver implements AutoCloseable {
         throw new IllegalStateException(
                 "Could not read the topic to its end within " + timeout
         );
+    }
+
+    private boolean inScope(ConsumerRecord<String, String> record) {
+        if (correlationId == null) {
+            return true;
+        }
+        Header header = record.headers().lastHeader(CORRELATION_ID_HEADER);
+        return header != null && header.value() != null
+                && correlationId.equals(
+                        new String(header.value(), StandardCharsets.UTF_8).trim()
+                );
     }
 
     static EventVerifier.ObservedEvent parse(ConsumerRecord<String, String> record) {

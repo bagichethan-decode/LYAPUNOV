@@ -27,6 +27,8 @@ import java.util.UUID;
  *   <li>{@code LYAPUNOV_KAFKA_TOPIC} (default {@code lyapunov.events})</li>
  *   <li>{@code LYAPUNOV_VERIFIER_GROUP_ID} (default unique per run)</li>
  *   <li>{@code LYAPUNOV_VERIFIER_TIMEOUT_SECONDS} (default {@code 30})</li>
+ *   <li>{@code LYAPUNOV_VERIFIER_CORRELATION_ID} (optional; scopes both the
+ *       outbox query and the {@code lyapunov-correlation-id} Kafka header)</li>
  * </ul>
  */
 public class ReliabilityVerifier {
@@ -47,6 +49,7 @@ public class ReliabilityVerifier {
         long timeoutSeconds = Env.positiveLong(
                 "LYAPUNOV_VERIFIER_TIMEOUT_SECONDS", 30
         );
+        String correlationId = Env.get("LYAPUNOV_VERIFIER_CORRELATION_ID", null);
 
         HikariConfig config = new HikariConfig();
         config.setJdbcUrl(jdbcUrl);
@@ -59,16 +62,33 @@ public class ReliabilityVerifier {
         try (HikariDataSource dataSource = new HikariDataSource(config)) {
             SchemaBootstrap.apply(dataSource);
 
+            System.out.println("=== LYAPUNOV RELIABILITY REPORT ===");
+            System.out.println("Mode            : live (PostgreSQL outbox_events vs Kafka headers)");
+            System.out.println("Scope           : " + (
+                    correlationId == null
+                            ? "whole table"
+                            : "correlation_id=" + correlationId.trim()
+            ));
+            System.out.println("Topic           : " + topic);
+
             ExpectedEventRepository repository =
                     new ExpectedEventRepository(dataSource);
 
-            List<EventVerifier.ExpectedEvent> expected = repository.findAll();
+            List<EventVerifier.ExpectedEvent> expected;
+            try {
+                expected = repository.findByCorrelationId(correlationId);
+            } catch (IllegalStateException failure) {
+                System.err.println("ERROR           : " + failure.getMessage());
+                System.exit(1);
+                throw failure;
+            }
 
             List<EventVerifier.ObservedEvent> observed;
             try (KafkaEventObserver observer = new KafkaEventObserver(
                     bootstrapServers,
                     groupId,
-                    topic
+                    topic,
+                    correlationId
             )) {
                 observed = observer.pollToEnd(
                         Duration.ofSeconds(timeoutSeconds)
@@ -78,9 +98,6 @@ public class ReliabilityVerifier {
             ReliabilityReport report =
                     new EventVerifier().verify(expected, observed);
 
-            System.out.println("=== LYAPUNOV RELIABILITY REPORT ===");
-            System.out.println("Mode            : live (PostgreSQL outbox_events vs Kafka headers)");
-            System.out.println("Topic           : " + topic);
             System.out.println("Expected events : " + report.expectedCount());
             System.out.println("Observed events : " + report.observedCount());
             System.out.println("Missing         : " + report.missingEventIds());

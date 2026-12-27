@@ -147,8 +147,100 @@ class KafkaEventObserverTest {
         }
     }
 
+    @Test
+    void scopedPollToEndIgnoresRecordsOutsideCorrelationScope() {
+        String topic = "lyapunov-scoped-" + UUID.randomUUID();
+        TopicPartition partition = new TopicPartition(topic, 0);
+        UUID a = UUID.randomUUID();
+        UUID b = UUID.randomUUID();
+        UUID c = UUID.randomUUID();
+
+        MockConsumer<String, String> mock =
+            new MockConsumer<>(OffsetResetStrategy.EARLIEST);
+        mock.updateBeginningOffsets(Map.of(partition, 0L));
+        mock.updateEndOffsets(Map.of(partition, 4L));
+
+        try (KafkaEventObserver observer =
+                 new KafkaEventObserver(mock, topic, "corr-A")) {
+            mock.rebalance(List.of(partition));
+            mock.addRecord(event(topic, 0, a, 1, "corr-A"));
+            mock.addRecord(event(topic, 1, b, 2, "corr-B"));
+            mock.addRecord(event(topic, 2, c, 3, null));
+            mock.addRecord(event(topic, 3, a, 1, "corr-A")); // redelivered
+
+            List<EventVerifier.ObservedEvent> observed =
+                observer.pollToEnd(Duration.ofSeconds(2));
+            ReliabilityReport report = new EventVerifier().verify(
+                List.of(expected(a, 1)), observed
+            );
+
+            assertEquals(2, observed.size());
+            assertEquals(List.of(a.toString()), observed.stream()
+                .map(EventVerifier.ObservedEvent::eventId)
+                .distinct()
+                .toList());
+            assertEquals(List.of(a.toString()), report.duplicateEventIds());
+            assertEquals(List.of(), report.unexpectedEventIds());
+            assertFalse(report.isReliable());
+        }
+    }
+
+    @Test
+    void scopedPollReadsOnlyMatchingRecords() {
+        String topic = "lyapunov-scoped-poll-" + UUID.randomUUID();
+        TopicPartition partition = new TopicPartition(topic, 0);
+        UUID a = UUID.randomUUID();
+        UUID b = UUID.randomUUID();
+
+        MockConsumer<String, String> mock =
+            new MockConsumer<>(OffsetResetStrategy.EARLIEST);
+        mock.updateBeginningOffsets(Map.of(partition, 0L));
+
+        try (KafkaEventObserver observer =
+                 new KafkaEventObserver(mock, topic, "corr-A")) {
+            mock.rebalance(List.of(partition));
+            mock.addRecord(event(topic, 0, a, 1, "corr-B"));
+            mock.addRecord(event(topic, 1, b, 2, "corr-A"));
+
+            List<EventVerifier.ObservedEvent> events =
+                observer.poll(1, Duration.ofSeconds(2));
+
+            assertEquals(1, events.size());
+            assertEquals(b.toString(), events.get(0).eventId());
+        }
+    }
+
+    @Test
+    void scopedPollToEndReturnsEmptyWhenNoCorrelationMatches() {
+        String topic = "lyapunov-scoped-empty-" + UUID.randomUUID();
+        TopicPartition partition = new TopicPartition(topic, 0);
+
+        MockConsumer<String, String> mock =
+            new MockConsumer<>(OffsetResetStrategy.EARLIEST);
+        mock.updateBeginningOffsets(Map.of(partition, 0L));
+        mock.updateEndOffsets(Map.of(partition, 2L));
+
+        try (KafkaEventObserver observer =
+                 new KafkaEventObserver(mock, topic, "corr-A")) {
+            mock.rebalance(List.of(partition));
+            mock.addRecord(event(topic, 0, UUID.randomUUID(), 1, "corr-B"));
+            mock.addRecord(event(topic, 1, UUID.randomUUID(), 2, null));
+
+            assertEquals(
+                List.of(),
+                observer.pollToEnd(Duration.ofSeconds(2))
+            );
+        }
+    }
+
     private static ConsumerRecord<String, String> event(
         String topic, long offset, UUID id, long sequence
+    ) {
+        return event(topic, offset, id, sequence, null);
+    }
+
+    private static ConsumerRecord<String, String> event(
+        String topic, long offset, UUID id, long sequence, String correlationId
     ) {
         ConsumerRecord<String, String> record =
             new ConsumerRecord<>(topic, 0, offset, "key", "{}");
@@ -158,6 +250,12 @@ class KafkaEventObserverTest {
             .add("lyapunov-aggregate-id", "order-1".getBytes(StandardCharsets.UTF_8))
             .add("lyapunov-sequence",
                 Long.toString(sequence).getBytes(StandardCharsets.UTF_8));
+        if (correlationId != null) {
+            record.headers().add(
+                "lyapunov-correlation-id",
+                correlationId.getBytes(StandardCharsets.UTF_8)
+            );
+        }
         return record;
     }
 
