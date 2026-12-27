@@ -4,6 +4,7 @@ import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.serialization.StringDeserializer;
 
@@ -11,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
 
@@ -115,6 +117,44 @@ public class KafkaEventObserver implements AutoCloseable {
         }
 
         return events;
+    }
+
+    /**
+     * Reads every record up to the end offsets seen when partitions were
+     * assigned. Unlike {@link #poll}, it does not stop at an expected count, so
+     * extra and duplicate records are observed.
+     *
+     * @throws IllegalStateException if the end is not reached within the timeout
+     */
+    public List<EventVerifier.ObservedEvent> pollToEnd(Duration timeout) {
+        if (timeout == null || timeout.isNegative()) {
+            throw new IllegalArgumentException("timeout must be non-negative");
+        }
+
+        List<EventVerifier.ObservedEvent> events = new ArrayList<>();
+        Map<TopicPartition, Long> endOffsets = null;
+        long deadline = System.nanoTime() + timeout.toNanos();
+
+        while (System.nanoTime() < deadline) {
+            for (ConsumerRecord<String, String> record
+                    : consumer.poll(Duration.ofMillis(200))) {
+                events.add(parse(record));
+            }
+
+            if (endOffsets == null && !consumer.assignment().isEmpty()) {
+                endOffsets = consumer.endOffsets(consumer.assignment());
+            }
+
+            if (endOffsets != null && endOffsets.entrySet().stream()
+                    .allMatch(end -> consumer.position(end.getKey()) >= end.getValue())) {
+                return events;
+            }
+        }
+
+        // A partial read could hide a duplicate, so never return one.
+        throw new IllegalStateException(
+                "Could not read the topic to its end within " + timeout
+        );
     }
 
     static EventVerifier.ObservedEvent parse(ConsumerRecord<String, String> record) {

@@ -52,7 +52,7 @@ public class ReliabilityVerifier {
         config.setJdbcUrl(jdbcUrl);
         config.setUsername(username);
         config.setPassword(password);
-        config.setMaximumPoolSize(2);
+        config.setMaximumPoolSize(4);
         config.setPoolName("lyapunov-verifier-pool");
         config.setConnectionTimeout(5000);
 
@@ -70,8 +70,7 @@ public class ReliabilityVerifier {
                     groupId,
                     topic
             )) {
-                observed = observer.poll(
-                        expected.size(),
+                observed = observer.pollToEnd(
                         Duration.ofSeconds(timeoutSeconds)
                 );
             }

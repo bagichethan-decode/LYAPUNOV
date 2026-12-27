@@ -241,7 +241,7 @@ public final class ConsumerDeadLetterCli implements Runnable {
         config.setJdbcUrl(Env.jdbcUrl());
         config.setUsername(Env.required("LYAPUNOV_DB_USER"));
         config.setPassword(Env.required("LYAPUNOV_DB_PASSWORD"));
-        config.setMaximumPoolSize(2);
+        config.setMaximumPoolSize(4);
         config.setPoolName("lyapunov-consumer-dlq-cli");
         HikariDataSource dataSource = new HikariDataSource(config);
         try {

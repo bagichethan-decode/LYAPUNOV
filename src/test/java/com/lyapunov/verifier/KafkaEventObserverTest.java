@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class KafkaEventObserverTest {
@@ -91,6 +92,77 @@ class KafkaEventObserverTest {
             assertEquals("order-42", events.get(0).aggregateId());
             assertEquals(1L, events.get(0).sequenceNumber());
         }
+    }
+
+    @Test
+    void pollToEndSeesDuplicateBeyondTheExpectedCount() {
+        String topic = "lyapunov-duplicate";
+        TopicPartition partition = new TopicPartition(topic, 0);
+        UUID a = UUID.randomUUID();
+        UUID b = UUID.randomUUID();
+        UUID c = UUID.randomUUID();
+
+        MockConsumer<String, String> mock =
+            new MockConsumer<>(OffsetResetStrategy.EARLIEST);
+        mock.updateBeginningOffsets(Map.of(partition, 0L));
+        mock.updateEndOffsets(Map.of(partition, 4L));
+
+        try (KafkaEventObserver observer = new KafkaEventObserver(mock, topic)) {
+            mock.rebalance(List.of(partition));
+            mock.addRecord(event(topic, 0, a, 1));
+            mock.addRecord(event(topic, 1, b, 2));
+            mock.addRecord(event(topic, 2, c, 3));
+            mock.addRecord(event(topic, 3, b, 2)); // redelivered
+
+            List<EventVerifier.ObservedEvent> observed =
+                observer.pollToEnd(Duration.ofSeconds(2));
+            ReliabilityReport report = new EventVerifier().verify(
+                List.of(expected(a, 1), expected(b, 2), expected(c, 3)), observed
+            );
+
+            assertEquals(4, observed.size());
+            assertEquals(List.of(b.toString()), report.duplicateEventIds());
+            assertFalse(report.isReliable());
+        }
+    }
+
+    @Test
+    void pollToEndFailsRatherThanReturningAPartialRead() {
+        String topic = "lyapunov-partial";
+        TopicPartition partition = new TopicPartition(topic, 0);
+
+        MockConsumer<String, String> mock =
+            new MockConsumer<>(OffsetResetStrategy.EARLIEST);
+        mock.updateBeginningOffsets(Map.of(partition, 0L));
+        mock.updateEndOffsets(Map.of(partition, 2L));
+
+        try (KafkaEventObserver observer = new KafkaEventObserver(mock, topic)) {
+            mock.rebalance(List.of(partition));
+            mock.addRecord(event(topic, 0, UUID.randomUUID(), 1));
+
+            assertThrows(
+                IllegalStateException.class,
+                () -> observer.pollToEnd(Duration.ofMillis(300))
+            );
+        }
+    }
+
+    private static ConsumerRecord<String, String> event(
+        String topic, long offset, UUID id, long sequence
+    ) {
+        ConsumerRecord<String, String> record =
+            new ConsumerRecord<>(topic, 0, offset, "key", "{}");
+        record.headers()
+            .add("lyapunov-event-id", id.toString().getBytes(StandardCharsets.UTF_8))
+            .add("lyapunov-aggregate-type", "ORDER".getBytes(StandardCharsets.UTF_8))
+            .add("lyapunov-aggregate-id", "order-1".getBytes(StandardCharsets.UTF_8))
+            .add("lyapunov-sequence",
+                Long.toString(sequence).getBytes(StandardCharsets.UTF_8));
+        return record;
+    }
+
+    private static EventVerifier.ExpectedEvent expected(UUID id, long sequence) {
+        return new EventVerifier.ExpectedEvent(id.toString(), "ORDER", "order-1", sequence);
     }
 
     @Test
