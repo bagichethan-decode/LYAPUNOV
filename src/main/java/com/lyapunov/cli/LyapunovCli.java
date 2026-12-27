@@ -29,7 +29,8 @@ import java.util.concurrent.Callable;
         LyapunovCli.WorkersCommand.class,
         LyapunovCli.EventsCommand.class,
         LyapunovCli.ChaosCommand.class,
-        LyapunovCli.ConsumerDeadLettersCommand.class
+        LyapunovCli.ConsumerDeadLettersCommand.class,
+        DupcheckCommand.class
     }
 )
 public final class LyapunovCli implements Runnable {

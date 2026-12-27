@@ -396,5 +396,45 @@ class LyapunovCliTest {
             server.stop(0);
         }
     }
+
+    @Test
+    void dupcheckHelpListsRequiredOptions() {
+        var output = new ByteArrayOutputStream();
+        var errors = new ByteArrayOutputStream();
+
+        int exitCode = commandLine(output, errors).execute("dupcheck", "--help");
+
+        assertEquals(0, exitCode);
+        String help = output.toString(StandardCharsets.UTF_8);
+        assertTrue(help.contains("--topic"));
+        assertTrue(help.contains("--partition"));
+        assertTrue(help.contains("--offset"));
+        assertTrue(help.contains("--group"));
+        assertTrue(help.contains("--jdbc-url"));
+        assertTrue(help.contains("--query"));
+        assertTrue(help.contains("--password-env"));
+        assertTrue(errors.toString(StandardCharsets.UTF_8).isEmpty());
+    }
+
+    @Test
+    void dupcheckRefusesNonLocalBootstrapServers() {
+        var output = new ByteArrayOutputStream();
+        var errors = new ByteArrayOutputStream();
+
+        int exitCode = commandLine(output, errors).execute(
+            "dupcheck",
+            "--bootstrap-servers", "kafka:29092",
+            "--topic", "lyapunov.events",
+            "--partition", "0",
+            "--offset", "0",
+            "--group", "lyapunov-consumer",
+            "--jdbc-url", "jdbc:postgresql://localhost:5432/lyapunov",
+            "--db-user", "lyapunov",
+            "--query", "SELECT 1"
+        );
+
+        assertEquals(2, exitCode);
+        assertTrue(errors.toString(StandardCharsets.UTF_8).contains("localhost"));
+    }
 }
 

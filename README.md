@@ -273,9 +273,10 @@ lyapunov consumer-dead-letters skip 42 --reason "invalid payload"
 lyapunov chaos status
 lyapunov chaos arm BROKER_OUTAGE 5000 --by local-operator
 lyapunov chaos clear
+lyapunov dupcheck --topic lyapunov.events --partition 0 --offset 12 --group lyapunov-consumer --jdbc-url ... --db-user ... --query "SELECT ..."
 ```
 
-The CLI talks to the authenticated Reliability API (default `http://127.0.0.1:8081`, override with `--api-url` or `LYAPUNOV_API_URL`, and pass `--api-token` or `LYAPUNOV_API_TOKEN`; Compose defaults to `local-demo-token`). `lyapunov --version` reports `LYAPUNOV 0.3.1`, read from the Maven-filtered build version.
+`lyapunov status` through `lyapunov chaos` talk to the authenticated Reliability API (default `http://127.0.0.1:8081`, override with `--api-url` or `LYAPUNOV_API_URL`, and pass `--api-token` or `LYAPUNOV_API_TOKEN`; Compose defaults to `local-demo-token`). `lyapunov dupcheck` works directly against local Kafka and PostgreSQL instead of the REST API; see [docs/DUPCHECK.md](docs/DUPCHECK.md). `lyapunov --version` reports `LYAPUNOV 0.3.1`, read from the Maven-filtered build version.
 
 ### Monitoring
 
@@ -341,6 +342,7 @@ LYAPUNOV/
 - [REST API](docs/REST_API.md)
 - [Distributed tracing and correlation IDs](docs/DISTRIBUTED_TRACING.md)
 - [Consumer inbox, deduplication and dead letters](docs/CONSUMER_INBOX_IDEMPOTENCY.md)
+- [Single-record idempotency check (`lyapunov dupcheck`)](docs/DUPCHECK.md)
 - [Dead-letter queue operations](docs/DEAD_LETTER_OPERATIONS.md)
 - [Health checks and readiness](docs/HEALTH_CHECKS_AND_READINESS.md)
 - [Worker heartbeats](docs/WORKER_HEARTBEATS.md) and [automatic heartbeats](docs/AUTOMATIC_WORKER_HEARTBEATS.md)
@@ -360,5 +362,6 @@ LYAPUNOV/
 - The live verifier compares every `outbox_events` row with what is currently retained in Kafka. Events older than Kafka's retention window (7 days by default) or events whose Kafka volume was reset are reported as missing even though the outbox still records them as `PUBLISHED`. Run it against a freshly started stack, or compare a bounded window, when old history exists.
 - `InboxLoadBenchmark` measures database inbox operations only, not end-to-end pipeline throughput. Real-process evidence is measured separately by `ReliabilityEvidenceCli`.
 - Consumer dead-letter inspection, replay and skip are available through the authenticated REST API (`dlq:operator`) and the unified `lyapunov consumer-dead-letters` CLI; `ConsumerDeadLetterCli` remains a standalone local tool. See [docs/DEAD_LETTER_OPERATIONS.md](docs/DEAD_LETTER_OPERATIONS.md).
+- `lyapunov dupcheck` checks only the state visible to one read-only `SELECT`, supports localhost brokers only, and injects a real duplicate Kafka record. A consumer that commits offsets before completing its work can yield a false `PASS`; see [docs/DUPCHECK.md](docs/DUPCHECK.md#limits).
 - Chaos faults are bounded operational tests for local/staging environments. Do not arm `WORKER_CRASH` or `CONSUMER_STALL` against production services.
 - The project version is `0.3.1`; tagged releases are handled by [.github/workflows/release.yml](.github/workflows/release.yml).

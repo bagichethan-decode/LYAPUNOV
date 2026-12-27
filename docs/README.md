@@ -14,6 +14,7 @@ Start with the [project README](../README.md).
 - [Developer Workbench (v0.3.1)](WORKBENCH.md) — event composer, collections, inspector, scenarios and dashboard
 - [Distributed tracing and correlation IDs](DISTRIBUTED_TRACING.md)
 - [Consumer inbox, idempotency and dead letters](CONSUMER_INBOX_IDEMPOTENCY.md)
+- [Single-record idempotency check (`lyapunov dupcheck`)](DUPCHECK.md)
 - [Dead-letter queue operations](DEAD_LETTER_OPERATIONS.md)
 
 ## Reliability and evidence
