@@ -211,8 +211,9 @@ class DupcheckTest {
 
     @Test
     void missingRecordIsInconclusiveAndDoesNotRepublish() throws Exception {
+        commitGroupOffset(groupId, 100L);
         Config config = config(
-            "SELECT count(*) FROM dupcheck_naive_effects",
+            "SELECT 1 AS marker",
             Duration.ofSeconds(2)
         );
         Config missingOffset = new Config(
@@ -243,6 +244,182 @@ class DupcheckTest {
         assertNull(result.newOffset());
         assertNotNull(result.reason());
         assertEquals(1L, endOffset());
+    }
+
+    @Test
+    void allZeroBeforeResultIsInconclusiveAndDoesNotRepublish() throws Exception {
+        Thread consumerThread = startConsumer(
+            "INSERT INTO dupcheck_naive_effects (event_id) VALUES (?)",
+            false
+        );
+        try {
+            awaitCommitted(groupId, 1L);
+            String query = "SELECT count(*) AS effects FROM dupcheck_naive_effects"
+                + " WHERE event_id = 'does-not-exist'";
+
+            Result result = runDupcheck(query, Duration.ofSeconds(2));
+
+            assertEquals(Verdict.INCONCLUSIVE, result.verdict());
+            assertNull(result.newOffset(), "must not republish for an all-zero before result");
+            assertEquals(1L, endOffset(), "topic must not gain a duplicate record");
+            assertEquals("0", result.before().rows().get(0).get(0));
+            assertEquals(result.before(), result.after());
+            assertNotNull(result.reason());
+        } finally {
+            stopTestConsumer(consumerThread);
+        }
+    }
+
+    @Test
+    void allNullBeforeResultIsInconclusiveAndDoesNotRepublish() throws Exception {
+        Thread consumerThread = startConsumer(
+            "INSERT INTO dupcheck_idempotent_effects (event_id) VALUES (?)"
+                + " ON CONFLICT (event_id) DO NOTHING",
+            false
+        );
+        try {
+            awaitCommitted(groupId, 1L);
+            // One row exists, but every projected value is SQL NULL.
+            String query = "SELECT NULL::varchar AS nothing FROM dupcheck_idempotent_effects";
+
+            Result result = runDupcheck(query, Duration.ofSeconds(2));
+
+            assertEquals(Verdict.INCONCLUSIVE, result.verdict());
+            assertNull(result.newOffset(), "must not republish for an all-null before result");
+            assertEquals(1L, endOffset(), "topic must not gain a duplicate record");
+            assertEquals(1, result.before().rows().size());
+            assertNull(result.before().rows().get(0).get(0));
+            assertEquals(result.before(), result.after());
+            assertNotNull(result.reason());
+        } finally {
+            stopTestConsumer(consumerThread);
+        }
+    }
+
+    @Test
+    void groupWithoutCommittedOffsetIsInconclusiveAndDoesNotRepublish() throws Exception {
+        Config config = config("SELECT 1 AS marker", Duration.ofSeconds(2));
+
+        Result result = runDupcheck(config);
+
+        assertEquals(Verdict.INCONCLUSIVE, result.verdict());
+        assertNull(result.newOffset(), "must not republish when group has not committed past original offset");
+        assertEquals(1L, endOffset(), "topic must not gain a duplicate record");
+        assertNotNull(result.reason());
+        assertTrue(result.reason().contains("commit"));
+    }
+
+    @Test
+    void groupCommittedAtOriginalOffsetIsInconclusiveAndDoesNotRepublish() throws Exception {
+        commitGroupOffset(groupId, 0L);
+
+        Result result = runDupcheck(config("SELECT 1 AS marker", Duration.ofSeconds(2)));
+
+        assertEquals(Verdict.INCONCLUSIVE, result.verdict());
+        assertNull(result.newOffset(), "must not republish when committed offset equals original offset");
+        assertEquals(1L, endOffset(), "topic must not gain a duplicate record");
+        assertNotNull(result.reason());
+        assertTrue(result.reason().contains("commit"));
+    }
+
+    @Test
+    void queriesUseReadOnlyNonAutoCommitTransactionsAndRollBack() throws Exception {
+        commitGroupOffset(groupId, 1L);
+        List<List<String>> eventsPerConnection = new CopyOnWriteArrayList<>();
+
+        javax.sql.DataSource recordingDataSource = (javax.sql.DataSource) java.lang.reflect.Proxy.newProxyInstance(
+            DupcheckTest.class.getClassLoader(),
+            new Class<?>[]{javax.sql.DataSource.class},
+            (proxy, method, args) -> {
+                if (method.getName().equals("getConnection") && (args == null || args.length == 0)) {
+                    Connection real = dataSource.getConnection();
+                    List<String> events = new CopyOnWriteArrayList<>();
+                    eventsPerConnection.add(events);
+                    return java.lang.reflect.Proxy.newProxyInstance(
+                        DupcheckTest.class.getClassLoader(),
+                        new Class<?>[]{Connection.class},
+                        (connProxy, connMethod, connArgs) -> {
+                            String name = connMethod.getName();
+                            if (name.equals("setAutoCommit") || name.equals("setReadOnly")) {
+                                events.add(name + ":" + connArgs[0]);
+                            } else if (name.equals("createStatement")) {
+                                events.add("statement:autoCommit=" + real.getAutoCommit()
+                                    + ":readOnly=" + real.isReadOnly());
+                            } else if (name.equals("rollback")) {
+                                events.add("rollback");
+                            } else if (name.equals("close")) {
+                                events.add("close");
+                            }
+                            try {
+                                return connMethod.invoke(real, connArgs);
+                            } catch (java.lang.reflect.InvocationTargetException failure) {
+                                throw failure.getCause();
+                            }
+                        }
+                    );
+                }
+                try {
+                    return method.invoke(dataSource, args);
+                } catch (java.lang.reflect.InvocationTargetException failure) {
+                    throw failure.getCause();
+                }
+            }
+        );
+
+        Config config = config("SELECT 1 AS marker", Duration.ofSeconds(1));
+        try (AdminClient admin = admin();
+             Consumer<String, String> reader = reader();
+             Producer<String, String> producer = producer()) {
+            new DupcheckRunner(config, recordingDataSource, admin, reader, producer).run();
+        }
+
+        assertTrue(eventsPerConnection.size() >= 2, "both before and after queries must run");
+        for (List<String> events : eventsPerConnection) {
+            int autoCommitIndex = events.indexOf("setAutoCommit:false");
+            int readOnlyIndex = events.indexOf("setReadOnly:true");
+            int statementIndex = indexStartingWith(events, "statement:");
+            int rollbackIndex = events.indexOf("rollback");
+            int closeIndex = events.indexOf("close");
+
+            assertTrue(autoCommitIndex >= 0, "must disable autoCommit: " + events);
+            assertTrue(readOnlyIndex >= 0, "must mark connection read-only: " + events);
+            assertTrue(statementIndex > autoCommitIndex && statementIndex > readOnlyIndex,
+                "must set autoCommit=false and readOnly=true before running the query: " + events);
+            assertTrue(events.get(statementIndex).contains("autoCommit=false"),
+                "query must execute with autoCommit=false: " + events);
+            assertTrue(events.get(statementIndex).contains("readOnly=true"),
+                "query must execute with readOnly=true: " + events);
+            assertTrue(rollbackIndex > statementIndex,
+                "must roll back after running the query: " + events);
+            assertTrue(closeIndex > rollbackIndex,
+                "must roll back before closing the connection: " + events);
+        }
+    }
+
+    private static int indexStartingWith(List<String> values, String prefix) {
+        for (int i = 0; i < values.size(); i++) {
+            if (values.get(i).startsWith(prefix)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private void commitGroupOffset(String group, long offset) throws Exception {
+        Properties properties = new Properties();
+        properties.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG,
+            KAFKA.getBootstrapServers());
+        properties.put(ConsumerConfig.GROUP_ID_CONFIG, group);
+        properties.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG,
+            StringDeserializer.class.getName());
+        properties.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG,
+            StringDeserializer.class.getName());
+        properties.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false");
+        try (Consumer<String, String> consumer = new KafkaConsumer<>(properties)) {
+            TopicPartition tp = new TopicPartition(topic, 0);
+            consumer.assign(List.of(tp));
+            consumer.commitSync(Map.of(tp, new OffsetAndMetadata(offset)));
+        }
     }
 
     @Test

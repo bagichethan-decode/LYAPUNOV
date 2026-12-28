@@ -11,8 +11,10 @@ import org.apache.kafka.clients.producer.Producer;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.errors.GroupIdNotFoundException;
 
 import javax.sql.DataSource;
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
@@ -20,6 +22,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -34,7 +37,10 @@ import java.util.concurrent.TimeoutException;
  *
  * <p>Limits: only state visible to the query is checked, and a consumer that
  * commits offsets before completing its work can produce a false PASS. The
- * caller must supply a deterministic query and a local Kafka broker.
+ * caller must supply a deterministic query and a local Kafka broker. Queries
+ * run in read-only, non-auto-commit transactions that are rolled back. Before
+ * republishing, the query must return at least one non-zero, non-null value and
+ * the group must have committed past the original offset.
  */
 public final class DupcheckRunner {
 
@@ -83,12 +89,13 @@ public final class DupcheckRunner {
 
     public record QueryResult(List<String> columns, List<List<String>> rows) {
         public QueryResult {
-            columns = List.copyOf(columns);
+            // Values may legitimately be SQL NULL, so avoid List.copyOf here.
+            columns = Collections.unmodifiableList(new ArrayList<>(columns));
             List<List<String>> copy = new ArrayList<>();
             for (List<String> row : rows) {
-                copy.add(List.copyOf(row));
+                copy.add(Collections.unmodifiableList(new ArrayList<>(row)));
             }
-            rows = List.copyOf(copy);
+            rows = Collections.unmodifiableList(copy);
         }
     }
 
@@ -179,6 +186,25 @@ public final class DupcheckRunner {
                 null, null, false, before, before
             );
         }
+        if (allZeroOrNull(before)) {
+            return new Result(
+                Verdict.INCONCLUSIVE,
+                "before query returned only 0 or null values; no observable baseline effect",
+                config.topic(), config.partition(), config.offset(), config.groupId(),
+                null, null, false, before, before
+            );
+        }
+
+        Long initialCommitted = readCommittedOffset();
+        if (initialCommitted == null || initialCommitted <= config.offset()) {
+            return new Result(
+                Verdict.INCONCLUSIVE,
+                "consumer group " + config.groupId() + " commit offset (" + initialCommitted
+                    + ") is not greater than original offset " + config.offset(),
+                config.topic(), config.partition(), config.offset(), config.groupId(),
+                null, initialCommitted, false, before, before
+            );
+        }
 
         ConsumerRecord<String, String> source = readRecord();
         if (source == null) {
@@ -187,7 +213,7 @@ public final class DupcheckRunner {
                 "record is missing at " + config.topic() + "[" + config.partition()
                     + "]@" + config.offset(),
                 config.topic(), config.partition(), config.offset(), config.groupId(),
-                null, null, false, before, before
+                null, initialCommitted, false, before, before
             );
         }
 
@@ -215,26 +241,76 @@ public final class DupcheckRunner {
         );
     }
 
+    private Long readCommittedOffset() throws Exception {
+        TopicPartition partition = new TopicPartition(
+            config.topic(), config.partition()
+        );
+        try {
+            Map<TopicPartition, OffsetAndMetadata> committed = admin
+                .listConsumerGroupOffsets(config.groupId())
+                .partitionsToOffsetAndMetadata()
+                .get(30, TimeUnit.SECONDS);
+            OffsetAndMetadata metadata = committed.get(partition);
+            return metadata == null ? null : metadata.offset();
+        } catch (ExecutionException failure) {
+            if (failure.getCause() instanceof GroupIdNotFoundException) {
+                return null;
+            }
+            throw failure;
+        }
+    }
+
+    private static boolean allZeroOrNull(QueryResult result) {
+        for (List<String> row : result.rows()) {
+            for (String value : row) {
+                if (!isZeroOrNull(value)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean isZeroOrNull(String value) {
+        if (value == null) {
+            return true;
+        }
+        try {
+            return new BigDecimal(value.trim()).compareTo(BigDecimal.ZERO) == 0;
+        } catch (NumberFormatException notNumeric) {
+            return false;
+        }
+    }
+
     private QueryResult executeQuery() throws SQLException {
         try (Connection conn = dataSource.getConnection()) {
+            conn.setAutoCommit(false);
             conn.setReadOnly(true);
-            try (Statement stmt = conn.createStatement();
-                 ResultSet rs = stmt.executeQuery(config.query())) {
-                ResultSetMetaData meta = rs.getMetaData();
-                List<String> columns = new ArrayList<>();
-                for (int i = 1; i <= meta.getColumnCount(); i++) {
-                    columns.add(meta.getColumnLabel(i));
-                }
-                List<List<String>> rows = new ArrayList<>();
-                while (rs.next()) {
-                    List<String> row = new ArrayList<>();
-                    for (int i = 1; i <= meta.getColumnCount(); i++) {
-                        row.add(rs.getString(i));
-                    }
-                    rows.add(row);
-                }
-                return new QueryResult(columns, rows);
+            try {
+                return query(conn);
+            } finally {
+                conn.rollback();
             }
+        }
+    }
+
+    private QueryResult query(Connection conn) throws SQLException {
+        try (Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(config.query())) {
+            ResultSetMetaData meta = rs.getMetaData();
+            List<String> columns = new ArrayList<>();
+            for (int i = 1; i <= meta.getColumnCount(); i++) {
+                columns.add(meta.getColumnLabel(i));
+            }
+            List<List<String>> rows = new ArrayList<>();
+            while (rs.next()) {
+                List<String> row = new ArrayList<>();
+                for (int i = 1; i <= meta.getColumnCount(); i++) {
+                    row.add(rs.getString(i));
+                }
+                rows.add(row);
+            }
+            return new QueryResult(columns, rows);
         }
     }
 
