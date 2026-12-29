@@ -249,6 +249,27 @@ A `PASS` verdict means the worker was observed before the fault, retried an appl
 
 Run `com.lyapunov.evidence.PublishWindowEvidenceCli` for the publish-window crash experiment: it kills a real relay after Kafka acknowledgement but before PostgreSQL marks the event `PUBLISHED`, waits for the consumer group to commit past both Kafka copies, then proves duplicate delivery produces only one business effect through the transactional inbox.
 
+### Run real consumer deduplication evidence
+
+`ConsumerDeduplicationEvidenceCli` exercises the unmodified `KafkaInboxConsumer` (with the real `JdbcInboxProcessor` and `JdbcKafkaInboxWork` behind a pass-through counting work decorator) on a real broker and PostgreSQL. It publishes one uniquely identified event through the real `OutboxRelayWorker`, processes it, delivers the identical event again as a second physical Kafka record, rewinds the consumer group offset to replay both records with fresh consumer instances, and finishes with a distinct-event negative control.
+
+```bash
+# On shared local Compose, pause the long-lived worker so it cannot claim the experiment's outbox rows
+docker pause lyapunov-worker
+LYAPUNOV_JDBC_URL='jdbc:postgresql://localhost:5432/lyapunov' \
+LYAPUNOV_DB_USER='lyapunov' \
+LYAPUNOV_DB_PASSWORD='password' \
+KAFKA_BOOTSTRAP_SERVERS='localhost:9092' \
+java -cp target/lyapunov-0.3.1-all.jar \
+  com.lyapunov.evidence.ConsumerDeduplicationEvidenceCli \
+  --report-dir reports/evidence \
+  --report-name consumer-inbox-dedup \
+  --cleanup
+docker unpause lyapunov-worker
+```
+
+Measured on local Compose (2026-12-29): 4 target deliveries consumed and offset-committed (2 physical Kafka records plus group-offset replay) produced **3 duplicate detections, 1 business-work execution, 1 `consumer_inbox` row and 1 `consumer_processed_events` effect**, 0 dead letters, and 1 separate business effect for the distinct control event. `--cleanup` removes only that run's `consumer_name` rows, outbox IDs, group offsets and auto-generated topic afterwards. Exit codes: `0` all steps PASS, `1` failure, `2` invalid arguments (checked before touching DB/Kafka). Note that a correlation-scoped `ReliabilityVerifier` run against this topic intentionally reports `Duplicates: 1` (`FAIL`) because the topic physically holds two copies — physical copies and business effects are different things. See [docs/RELIABILITY_EVIDENCE.md](docs/RELIABILITY_EVIDENCE.md#real-consumer-inbox-deduplication-experiment).
+
 ### Build and test
 
 Windows:

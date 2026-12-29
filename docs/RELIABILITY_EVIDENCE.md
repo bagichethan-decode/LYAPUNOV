@@ -195,6 +195,95 @@ CI runs this harness and the general recovery harness on Java 21, asserts both J
 
 ---
 
+## Real consumer inbox deduplication experiment
+
+`com.lyapunov.evidence.ConsumerDeduplicationEvidenceCli` is a dedicated Phase 2 experiment that measures transactional consumer inbox deduplication on real PostgreSQL and a real Kafka broker. Unlike the publish-window harness (which kills a relay process between Kafka ack and PostgreSQL `PUBLISHED`), this harness controls redelivery explicitly and runs **four separate `KafkaInboxConsumer` instances** against the same `consumer_name` and `group.id` so in-memory caching cannot explain the result.
+
+### What actually runs
+
+- **Publisher:** real `OutboxRelayWorker` + `KafkaEventPublisher` (`acks=all`, idempotence enabled) publishing an enqueued `outbox_events` row to a dedicated 3-partition topic (unique per run by default).
+- **Consumer:** unmodified `KafkaInboxConsumer` (manual commits, `commitSync` per record) calling unmodified `JdbcInboxProcessor` and the real `JdbcKafkaInboxWork` business projection.
+- **Only wrapper:** a pass-through `KafkaInboxWork` decorator that calls `JdbcKafkaInboxWork.execute` first and then increments a counter per `lyapunov-event-id`. It writes nothing extra and changes no SQL.
+
+### Sequence and what is measured
+
+1. **Publish:** enqueue one event `E1` with a unique UUID `event_id` and unique `correlation_id`; relay it once; verify `outbox_events.status = 'PUBLISHED'` and record its Kafka partition and offset.
+2. **Round 1 (initial processing):** a fresh `KafkaInboxConsumer` polls until its committed offset on `E1`'s partition is past the first record. Asserts `processAvailable` committed 1 record, `work.execute` ran 1 time, `consumer_inbox` has 1 processed row (`processed_at IS NOT NULL`), `consumer_processed_events` has 1 row.
+3. **Redeliver identical record:** produce a second physical Kafka record with the **same topic, partition, key, value and every header (including `lyapunov-event-id`)** at a new offset. Assert physical copy count for `event_id` in the topic is 2 and partition end offset advanced by 1.
+4. **Round 2 (second delivery, fresh consumer instance):** run a brand-new `KafkaInboxConsumer` (same `consumer_name`, same `group.id`, zero prior in-memory state) until group committed offset reaches past the second record. Asserts 1 record consumed and offset-committed, **0** `work.execute` invocations, **1** duplicate detection, still 1 `consumer_inbox` row and 1 business effect row.
+5. **Round 3 (consumer-group offset rewind):** close the consumer, call `AdminClient.alterConsumerGroupOffsets` to reset the partition offset back to `E1`'s first offset, and run another fresh `KafkaInboxConsumer` until both records are consumed and committed again. Asserts 2 committed records, **0** `work.execute` invocations, **2** duplicate detections, still 1 inbox row and 1 business effect.
+6. **Negative control (`distinct_event_control`):** enqueue and relay a different event `E2` with a different UUID and consume with another fresh consumer instance. Asserts `E2` produces 1 business effect, `E1` still has 1, total business effects = 2 and total `work.execute` invocations across all rounds = 2. This proves the harness is not vacuously reporting zero work.
+
+#### How duplicate detections are counted (and why not from table counts alone)
+
+`KafkaInboxConsumer.processAvailable` returns the number of Kafka records whose offsets it committed — **including** records that took `JdbcInboxProcessor`'s `InboxProcessingResult.DUPLICATE` branch (duplicates have their offsets committed deliberately so poison records cannot block a partition). It discards the `InboxProcessingResult` enum return value.
+
+Inside `JdbcInboxProcessor`, `work.execute` is invoked **only** on the `PROCESSED` branch, inside the same database transaction as `INSERT INTO consumer_inbox ... ON CONFLICT (consumer_name, event_id) DO NOTHING` and `consumer_processed_events`. On the `DUPLICATE` branch `work.execute` is never called and the transaction only refreshes `correlation_id` if previously null. Also note `JdbcKafkaInboxWork` itself writes with `ON CONFLICT (consumer_name, event_id) DO NOTHING`, and `consumer_processed_events` has primary key `(consumer_name, event_id)` — so checking `consumer_processed_events` row count alone would look identical even if work were wrongly re-executed.
+
+Therefore the harness counts both independently:
+- `workExecutions` = pass-through decorator invocation count (only incremented after `delegate.execute` returns without throwing).
+- `duplicateDetections = committedRecords - workExecutions`, valid **because** the report asserts `deadLetterRows = 0` and each round's `processAvailable` returned without throwing (any non-dead-lettered committed record either ran `work.execute` and committed, or took the `DUPLICATE` branch and committed). The harness also cross-checks `committedRecords` against the consumer group's committed offset in Kafka via `AdminClient.listConsumerGroupOffsets`.
+
+Global `ChaosController` (checked inside `processAvailable` for faults such as `DUPLICATE_DELIVERY`) is reset at harness start and in `finally`, so fault hooks do not perturb counts.
+
+### Limits and non-claims
+
+- **Delivery model is at-least-once Kafka delivery + transactional consumer inbox deduplication**, not "exactly-once Kafka delivery". Kafka physically holds 2 copies of `E1` at report time; what is proven is that 4 delivered record instances yielded 1 business-work execution.
+- Deduplication scope is `(consumer_name, event_id)`. A different `consumer_name` processing the same event is a separate subscriber and will process it once for itself. Event ID collision with a different `event_type` raises `SQLException` rather than silently deduplicating.
+- Business state protected is state written through the inbox transaction connection. External side effects (HTTP calls, payments, emails) are outside that transaction and still require their own idempotency keys (see [INTEGRATING_YOUR_APPLICATION.md](INTEGRATING_YOUR_APPLICATION.md)).
+- Do **not** run `ReliabilityVerifier` expecting `PASS` on this topic while the two physical copies are retained: `EventVerifier` correctly reports `Duplicates : 1` and `Verdict : FAIL` for duplicate physical Kafka records. This experiment measures consumer-side absorption of at-least-once duplicates, not absence of duplicates on the broker.
+
+### Command and options
+
+```bash
+# Local Compose: pause long-lived worker so it cannot claim this run's PENDING outbox rows
+docker pause lyapunov-worker
+
+export LYAPUNOV_JDBC_URL='jdbc:postgresql://localhost:5432/lyapunov'
+export LYAPUNOV_DB_USER='lyapunov'
+export LYAPUNOV_DB_PASSWORD='password'
+export KAFKA_BOOTSTRAP_SERVERS='localhost:9092'
+
+java -cp target/lyapunov-0.3.1-all.jar \
+  com.lyapunov.evidence.ConsumerDeduplicationEvidenceCli \
+  --report-dir reports/evidence \
+  --report-name consumer-inbox-dedup \
+  --cleanup
+
+docker unpause lyapunov-worker
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--timeout-seconds N` | `60` | Per-phase timeout (positive integer) |
+| `--partitions N` | `3` | Partitions for an auto-created per-run topic |
+| `--report-dir PATH` | `reports/evidence` | Output directory |
+| `--report-name NAME` | `consumer-dedup` | Output basename (`.json` + `.md`) |
+| `--topic TOPIC` | `lyapunov-dedup-<uuid>` | Topic name; user-supplied topics are never deleted by `--cleanup` |
+| `--consumer-name NAME` | unique per run | Inbox `consumer_name` (1..200 chars) |
+| `--group-id ID` | unique per run | Kafka consumer group id |
+| `--cleanup` | `false` | After the scenario, delete **only** this run's `consumer_name` rows (`consumer_inbox`, `consumer_processed_events`, `consumer_dead_letters`), this run's outbox/event-history IDs, its consumer group offsets, and its topic **only if** `--topic` was not explicitly passed |
+| `--jdbc-url`, `--db-user`, `--db-password`, `--bootstrap-servers` | env (`LYAPUNOV_JDBC_URL`/`LYAPUNOV_DB_USER`/`LYAPUNOV_DB_PASSWORD`/`KAFKA_BOOTSTRAP_SERVERS`, then local defaults) | Connection settings; `KafkaClientConfig.applySecurity` applies TLS/SASL env settings |
+
+Exit codes: `0` every step PASS; `1` scenario failure or report write failure; `2` invalid CLI arguments (unknown flag, missing value, non-positive/non-numeric timeout or partitions, blank option values) validated **before** opening any DB or Kafka connection. `--help` / `-h` prints usage and exits `0` without touching infrastructure.
+
+### Measured local run (2026-12-29, local Compose Kafka 3.7 + PostgreSQL 16)
+
+Committed report: [`reports/evidence/consumer-inbox-dedup.json`](../reports/evidence/consumer-inbox-dedup.json) / [`.md`](../reports/evidence/consumer-inbox-dedup.md) (verdict `PASS`, elapsed `12.51s`, run with `--cleanup` on shared local Compose with `lyapunov-worker` paused and `lyapunov-consumer` left running under its own `consumer_name`).
+
+| Phase | Records consumed & offsets committed | `work.execute` runs (target) | Duplicate detections | `consumer_inbox` rows | Business effect rows (target) | Group committed offset |
+| --- | --- | --- | --- | --- | --- | --- |
+| Round 1 (first delivery) | 1 | 1 | 0 | 1 | 1 | 1 |
+| Round 2 (second physical copy, fresh consumer) | 1 | 0 | 1 | 1 | 1 | 2 |
+| Round 3 (rewind to offset 0, replay both, fresh consumer) | 2 | 0 | 2 | 1 | 1 | 2 |
+| **Total for target `E1`** | **4** | **1** | **3** | **1** | **1** | 2 |
+
+Additional measured facts from the report: `kafkaCopiesInTopic = 2`, `deadLetterRows = 0`, `consumerInstancesStarted = 4` (fresh `KafkaInboxConsumer` instances per round, including the control), target initial partition `1` offset `0`, distinct control event produced `controlEventBusinessEffects = 1` (`workExecutionsIncludingControl = 2`, `totalConsumerBusinessEffectsAfterControl = 2`), and `--cleanup` deleted exactly `2` inbox rows, `2` projection rows, `6` event-history rows, `2` outbox rows, `0` dead-letter rows, the run's consumer group and the auto-generated topic (verified 0 remaining matching rows in PostgreSQL and 0 matching topics in Kafka afterwards).
+
+Test coverage: `ConsumerDeduplicationEvidenceCliTest` (usage/validation/`duplicateDetections` arithmetic) and `ConsumerDeduplicationEvidenceIntegrationTest` (full end-to-end run against real Testcontainers `postgres:16-alpine` and `apache/kafka:3.7.0`, asserting every metric above and JSON/MD report contents).
+
+---
+
 ## What the harness observes
 
 1. **worker_start** — the real `OutboxRelayWorkerCli` process becomes `RUNNING` in `worker_heartbeats`.
@@ -225,6 +314,7 @@ Committed example output lives in `reports/evidence/`:
 - `real-process-failure-recovery-worker.log` — stdout/stderr of the real worker process, truncated at the start of each run.
 - `publish-window-dedup.json` / `publish-window-dedup.md` — publish-window crash and duplicate-delivery evidence.
 - `publish-window-dedup-crash-worker.log`, `publish-window-dedup-replay-worker.log`, `publish-window-dedup-consumer.log` — stdout/stderr of the three real processes used by that scenario.
+- `consumer-inbox-dedup.json` / `consumer-inbox-dedup.md` — real consumer inbox deduplication experiment (4 physical deliveries of one event ID across 4 consumer instances absorbed into 1 business-work execution, plus distinct-event control).
 - `inbox-load-benchmark.md` — database persistence benchmark results and caveats.
 - `reliability-metrics.prom` — text exposition sample from the reliability metrics exporter.
 
