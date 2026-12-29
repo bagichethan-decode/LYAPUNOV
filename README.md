@@ -80,13 +80,13 @@ See [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md) for the full service and co
 5. **Consumption:** `KafkaInboxConsumerCli` reads record headers, inserts `(consumer_name, event_id)` into `consumer_inbox`, writes the projection to `consumer_processed_events` on the same JDBC connection, and commits the Kafka offset only after the database transaction commits. Duplicate deliveries are detected and skipped.
 6. **Poison pills:** malformed records are dead-lettered immediately. Business failures increment a durable attempt counter in `consumer_dead_letters`; after `LYAPUNOV_CONSUMER_MAX_BUSINESS_ATTEMPTS` the offset is committed so the partition can continue.
 7. **Schema:** versioned Flyway migrations (`V001`–`V013` in `src/main/resources/db/migration/`) are the single source of truth. Services apply pending migrations at startup (`SchemaBootstrap` → `SchemaMigrationRunner`) under an advisory lock and verify schema drift; see [MIGRATIONS.md](docs/MIGRATIONS.md).
-8. **Verification:** `ReliabilityVerifier` compares `outbox_events` against live Kafka headers and exits non-zero on missing, duplicate, unexpected, or out-of-order events. `ExperimentRunner` is a separate deterministic in-memory simulator.
+8. **Verification:** `ReliabilityVerifier` compares `outbox_events` against live Kafka headers over **retained Kafka history** (rows provably outside Kafka's per-partition retention frontier are counted separately as `Outside Kafka retention`, not `Missing`) and exits non-zero on missing, duplicate, unexpected, or out-of-order events, and when a retention boundary is inconclusive. `ExperimentRunner` is a separate deterministic in-memory simulator.
 
 ## Fault Verification: Three Modes and Publish-Window Evidence
 
 | Mode | Class | What it does | Scope |
 | --- | --- | --- | --- |
-| **Live verification** | `com.lyapunov.verifier.ReliabilityVerifier` | Reads expected events from PostgreSQL `outbox_events`, consumes actual Kafka records, parses `lyapunov-*` headers, compares with `EventVerifier` | Requires running PostgreSQL + Kafka (or the Compose stack) |
+| **Live verification** | `com.lyapunov.verifier.ReliabilityVerifier` | Reads expected events from PostgreSQL `outbox_events` with per-partition retention scoping, consumes retained Kafka records, parses `lyapunov-*` headers, compares with `EventVerifier` | Requires running PostgreSQL + Kafka (or the Compose stack) |
 | **Deterministic simulation** | `com.lyapunov.verifier.ExperimentRunner` | Generates a synthetic in-memory event stream, injects `DROP`, `DUPLICATE`, or `REORDER`, verifies the report, writes JSON | **Simulation only** — no Kafka or PostgreSQL involved |
 | **Real-process evidence** | `com.lyapunov.evidence.ReliabilityEvidenceCli` | Launches the actual worker OS process, injects an application-level broker-failure simulation and a worker crash through PostgreSQL, observes retries/recovery, restarts the process and verifies Kafka | Requires running PostgreSQL + Kafka and a packaged jar |
 | **Publish-window evidence** | `com.lyapunov.evidence.PublishWindowEvidenceCli` | Crashes a real relay after Kafka acknowledgement but before PostgreSQL publication, waits for the consumer group to commit both copies, then asserts one business effect | Requires running PostgreSQL + Kafka and a packaged jar |
@@ -190,9 +190,11 @@ docker compose run --rm --no-deps \
   consumer
 ```
 
-Exit code `0` means `RELIABLE : true`; `1` means missing, duplicate, unexpected, or out-of-order events were detected. Run it after the worker has drained the outbox. The verifier always reads the topic to its end offsets.
+The verifier scopes expected PostgreSQL rows to **retained Kafka history only**: each partition is read from its real `beginningOffset` to its captured `endOffset`, and its retention frontier is derived per partition from the minimum retained Kafka record timestamp (with a configurable clock-skew allowance). Only unobserved `PUBLISHED` rows whose latest confirmed publish (`EVENT_PUBLISHED` history timestamp, not `created_at`) is provably older than their own partition's frontier are counted in `Outside Kafka retention`. Unobserved `PENDING`/`CLAIMED`/`DEAD` rows and rows published inside the retained window still count as `Missing`. If a trustworthy boundary cannot be established (for example a fully expired empty partition with `beginOffset > 0`, negative/missing Kafka timestamps, or `cleanup.policy` containing `compact`), the verdict is `INCONCLUSIVE` rather than a false `PASS`.
 
-By default it compares the whole `outbox_events` table against the configured topic (`Scope : whole table`). Evidence harnesses and other runs write their own generated Kafka topics while sharing the same database, so those rows appear as missing when checking `lyapunov.events`. To verify one run, set `LYAPUNOV_VERIFIER_CORRELATION_ID` to compare only outbox rows with that `correlation_id` against Kafka records carrying the matching `lyapunov-correlation-id` header:
+Exit codes: `0` only when reliable (`Verdict : PASS`, `RELIABLE : true`); `1` for `FAIL` or `INCONCLUSIVE` (also unmatched correlation ID or failed Kafka/DB read during verification); `2` for invalid CLI arguments or invalid/missing environment configuration. Run it after the worker has drained the outbox. The verifier always reads the topic to its end offsets and returns `INCONCLUSIVE` (exit `1`) if it cannot finish reading within `LYAPUNOV_VERIFIER_TIMEOUT_SECONDS` (default `30`).
+
+By default it compares the whole `outbox_events` table against the configured topic (`Scope : whole table` after the report block). Evidence harnesses and other runs write their own generated Kafka topics while sharing the same database, so those rows are published inside the retained time window on *other* topics and correctly appear as `Missing` (not `Outside Kafka retention`) when checking `lyapunov.events`. To verify one run, set `LYAPUNOV_VERIFIER_CORRELATION_ID` to compare only outbox rows with that `correlation_id` against Kafka records carrying the matching `lyapunov-correlation-id` header:
 
 ```bash
 docker compose run --rm --no-deps \
@@ -201,7 +203,18 @@ docker compose run --rm --no-deps \
   consumer
 ```
 
-A scoped check fails when no outbox rows match the ID, and still counts `PENDING` and `DEAD` rows as missing.
+A scoped check fails (exit `1`, `Verdict : INCONCLUSIVE`) when no outbox rows match the ID, and still counts `PENDING` and `DEAD` rows as missing. Physical retention timestamps are always computed across all retained records on a partition, never just one correlation's records.
+
+To supply an explicit publish-time cutoff instead of deriving one from Kafka timestamps, pass `--since <ISO-8601>` (or `LYAPUNOV_VERIFIER_SINCE=<ISO-8601>`; `--since` takes precedence):
+
+```bash
+docker compose run --rm --no-deps \
+  -e JAVA_MAIN_CLASS=com.lyapunov.verifier.ReliabilityVerifier \
+  -e LYAPUNOV_VERIFIER_CORRELATION_ID=<correlation-id> \
+  consumer --since 2026-12-28T00:00:00Z
+```
+
+With `--since`, unobserved `PUBLISHED` rows with `last_published_at < since` count as outside the requested window and Kafka timestamp/compaction checks are bypassed. Clock-skew margin for automatic Kafka-derived boundaries defaults to `60` seconds and can be tuned with `LYAPUNOV_VERIFIER_CLOCK_SKEW_SECONDS` (non-negative decimal seconds); rows published within that margin of a partition's oldest retained timestamp are conservatively kept in scope (`Missing` if absent). Full rules, timestamp inequalities, limits, and real measured reports are in [docs/RELIABILITY_EVIDENCE.md#retention-aware-live-verification](docs/RELIABILITY_EVIDENCE.md#retention-aware-live-verification).
 
 ### Run the deterministic simulation
 
@@ -359,7 +372,7 @@ LYAPUNOV/
 - `POST /api/v1/events` writes only to LYAPUNOV's PostgreSQL database in its own transaction; it cannot atomically include a write to a separate business database. See [docs/INTEGRATING_YOUR_APPLICATION.md](docs/INTEGRATING_YOUR_APPLICATION.md) for the single-transaction integration pattern, its limits, and required idempotency patterns for external side effects (HTTP, email, payments).
 - Kafka and PostgreSQL run as single-node containers; this is not a production HA deployment.
 - `ExperimentRunner` is an in-memory simulation and the live verifier checks an observable snapshot. Real faults are injected by `ReliabilityEvidenceCli` / `lyapunov chaos`, not by those two tools.
-- The live verifier compares every `outbox_events` row with what is currently retained in Kafka. Events older than Kafka's retention window (7 days by default) or events whose Kafka volume was reset are reported as missing even though the outbox still records them as `PUBLISHED`. Run it against a freshly started stack, or compare a bounded window, when old history exists.
+- The live verifier is retention-aware over Kafka's currently retained history (`Verification scope : Retained Kafka history only`), not over deleted log prefixes or a reset Kafka volume. It infers retention boundaries from record timestamps and `aggregateType:aggregateId` key hashing (the default `DefaultPartitioner` murmur2 rule); if a custom `partitioner.class` or mid-window partition-count change altered historical partition placement, or if a boundary is untrustworthy (fully expired empty partition with `beginOffset > 0`, invalid/future timestamps, `cleanup.policy` containing `compact`), it returns `INCONCLUSIVE` rather than guessing. Whole-table mode on a shared database still flags events published to other per-run topics as `Missing`; scope isolated runs with `LYAPUNOV_VERIFIER_CORRELATION_ID` or `--since`. See [docs/RELIABILITY_EVIDENCE.md](docs/RELIABILITY_EVIDENCE.md#retention-aware-live-verification).
 - `InboxLoadBenchmark` measures database inbox operations only, not end-to-end pipeline throughput. Real-process evidence is measured separately by `ReliabilityEvidenceCli`.
 - Consumer dead-letter inspection, replay and skip are available through the authenticated REST API (`dlq:operator`) and the unified `lyapunov consumer-dead-letters` CLI; `ConsumerDeadLetterCli` remains a standalone local tool. See [docs/DEAD_LETTER_OPERATIONS.md](docs/DEAD_LETTER_OPERATIONS.md).
 - `lyapunov dupcheck` checks only the state visible to one read-only `SELECT`, supports localhost brokers only, and injects a real duplicate Kafka record. A consumer that commits offsets before completing its work can yield a false `PASS`; see [docs/DUPCHECK.md](docs/DUPCHECK.md#limits).

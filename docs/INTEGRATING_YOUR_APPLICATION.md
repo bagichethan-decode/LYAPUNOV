@@ -184,13 +184,16 @@ docker compose exec -T postgres psql -U lyapunov -d lyapunov \
       WHERE aggregate_type = 'SAMPLE_ORDER' ORDER BY processed_at;"
 ```
 
-Run the live verifier to compare `outbox_events` with Kafka headers:
+Run the live verifier to compare `outbox_events` with Kafka headers over retained Kafka history:
 
 ```bash
 docker compose run --rm --no-deps \
   -e JAVA_MAIN_CLASS=com.lyapunov.verifier.ReliabilityVerifier \
+  -e LYAPUNOV_VERIFIER_CORRELATION_ID=<your-correlation-id> \
   consumer
 ```
+
+`ReliabilityVerifier` verifies **retained Kafka history only**: historical outbox rows provably older than their partition's Kafka retention frontier are reported under `Outside Kafka retention` rather than `Missing`. Events never confirmed `PUBLISHED` (`PENDING`/`CLAIMED`/`DEAD`) and events whose latest `EVENT_PUBLISHED` timestamp falls inside the retained window are still reported `Missing` when absent. Exit code is `0` only on `Verdict : PASS` (`RELIABLE : true`), `1` on `FAIL` or `INCONCLUSIVE` (when a partition's retention boundary cannot be trusted), and `2` on invalid arguments/configuration. Pass `LYAPUNOV_VERIFIER_CORRELATION_ID` so other applications' outbox rows on other topics do not count against your topic; see [RELIABILITY_EVIDENCE.md](RELIABILITY_EVIDENCE.md#retention-aware-live-verification) for exact timestamp inequalities, `--since` overrides, and limits.
 
 ## Local/demo-only scope
 

@@ -101,6 +101,62 @@ class ExpectedEventRepositoryTest {
         assertTrue(failure.getMessage().contains("missing-corr"));
     }
 
+    @Test
+    void findDetailedByCorrelationIdIncludesStatusCreatedAtAndMaxPublishedAt() throws Exception {
+        UUID publishedId = insert("det-1", 1, "PUBLISHED", "corr-det");
+        UUID pendingId = insert("det-1", 2, "PENDING", "corr-det");
+        insert("det-2", 1, "PUBLISHED", "corr-other");
+
+        java.time.Instant firstPub = java.time.Instant.parse("2026-12-01T10:00:00.100Z");
+        java.time.Instant secondPub = java.time.Instant.parse("2026-12-02T10:00:00.200Z");
+        java.time.Instant failedAt = java.time.Instant.parse("2026-12-03T10:00:00.300Z");
+        insertHistory(publishedId, "EVENT_PUBLISHED", firstPub);
+        insertHistory(publishedId, "EVENT_PUBLISHED", secondPub);
+        insertHistory(publishedId, "EVENT_FAILED", failedAt);
+        insertHistory(pendingId, "EVENT_ENQUEUED", firstPub);
+
+        List<ExpectedOutboxEvent> detailed =
+            repository.findDetailedByCorrelationId("corr-det");
+
+        assertEquals(2, detailed.size());
+        ExpectedOutboxEvent published = detailed.stream()
+            .filter(e -> e.eventId().equals(publishedId.toString()))
+            .findFirst().orElseThrow();
+        assertEquals("PUBLISHED", published.status());
+        assertTrue(published.createdAt() != null);
+        assertEquals(secondPub, published.lastPublishedAt(),
+            "lastPublishedAt is the latest EVENT_PUBLISHED occurred_at, ignoring later EVENT_FAILED");
+
+        ExpectedOutboxEvent pending = detailed.stream()
+            .filter(e -> e.eventId().equals(pendingId.toString()))
+            .findFirst().orElseThrow();
+        assertEquals("PENDING", pending.status());
+        assertEquals(null, pending.lastPublishedAt());
+        assertTrue(pending.createdAt() != null);
+
+        // Legacy 4-field methods remain unchanged.
+        assertEquals(2, repository.findByCorrelationId("corr-det").size());
+        assertEquals(3, repository.findDetailedAll().size());
+        assertEquals(3, repository.findAll().size());
+    }
+
+    private void insertHistory(UUID eventId, String action, java.time.Instant occurredAt)
+        throws SQLException {
+        String sql = """
+            INSERT INTO event_history (
+                event_id, aggregate_type, aggregate_id, sequence_number,
+                event_type, action, occurred_at
+            ) VALUES (?, 'Order', 'det-1', 1, 'ORDER_UPDATED', ?, ?)
+            """;
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setObject(1, eventId);
+            stmt.setString(2, action);
+            stmt.setTimestamp(3, java.sql.Timestamp.from(occurredAt));
+            stmt.executeUpdate();
+        }
+    }
+
     private UUID insert(
         String aggregateId,
         long sequence,
