@@ -284,6 +284,224 @@ Test coverage: `ConsumerDeduplicationEvidenceCliTest` (usage/validation/`duplica
 
 ---
 
+## Real worker crash and recovery experiment
+
+`com.lyapunov.evidence.WorkerCrashRecoveryEvidenceCli` is the Phase 3 experiment. It launches **real child OS processes** for both the relay worker (`com.lyapunov.cli.OutboxRelayWorkerCli`) and the inbox consumer (`com.lyapunov.cli.KafkaInboxConsumerCli`), hard-kills worker A mid-batch with `Process.destroyForcibly()` while it holds **unexpired** `CLAIMED` outbox leases, starts a brand-new worker B process, and proves lease-based recovery plus transactional inbox deduplication.
+
+How this differs from earlier evidence harnesses:
+
+- Unlike `ReliabilityEvidenceCli`'s `WORKER_CRASH` step (an application-level chaos command caught by the worker watchdog, producing exit code `70` and a `STOPPED` heartbeat), this harness **never writes to `chaos_commands`** and kills worker A at the OS process level without giving the JVM a chance to run shutdown hooks or `finally` cleanup.
+- Unlike `PublishWindowEvidenceCli` (which targets one publish-window kill and asserts two Kafka copies and one business effect), this harness targets **lease expiry and claim abandonment at scale**: dozens of unexpired leases must survive the kill untouched, expire naturally, and be reclaimed and fenced by a separate replacement worker, while Kafka duplicates from in-flight publishes are absorbed by the inbox. The exact number of extra physical Kafka copies is **measured, not prescribed**.
+
+### What actually runs
+
+- **Worker A and Worker B:** two sequential, independent `java ... com.lyapunov.cli.OutboxRelayWorkerCli` child JVMs (unmodified production worker loop `OutboxRelayWorker.run` → `runOneCycle`). Worker B has a distinct `LYAPUNOV_WORKER_ID` **and** its own fresh `instance_id` UUID (each JVM generates one), so `claimed_by` / `worker_id` in PostgreSQL cleanly separates A's original claims from B's reclaims. Worker logs are written to `<report-dir>/<report-name>-worker-a.log` and `<report-name>-worker-b.log`.
+- **Consumer:** one `java ... com.lyapunov.cli.KafkaInboxConsumerCli` child JVM (`KafkaInboxConsumer` + `JdbcInboxProcessor` + `JdbcKafkaInboxWork`, unmodified) started **before** worker A and kept running continuously through the kill, the lease-expiry wait, and worker B's recovery. Its log is written to `<report-name>-consumer.log`.
+- **Harness process:** orchestrates topic creation via `AdminClient`, batch enqueue via `OutboxRepository.enqueue`, JDBC observations, consumer group offset catch-up via `AdminClient`, an in-process Phase 1 `ReliabilityVerifier` cross-check on a fresh consumer group, scoped cleanup, and `EvidenceReport` writing. Global `ChaosController` is reset before the run and in `finally`; `chaos_commands` is never inserted into or deleted from (tests assert its row count is unchanged).
+
+### Sequence and exact semantics
+
+1. **Topic and batch.** Creates a per-run topic (`--topic` default `lyapunov-crash-<12hex>`) with `--partitions` (default `3`) partitions, replication factor 1 and default `cleanup.policy=delete`. Enqueues `--events` rows (default `200`) via `OutboxRepository.enqueue` sharing one `correlation_id` (`crash-<uuid>`), with `aggregate_type = 'CRASH_ORDER'` and a **unique `aggregate_id` per event** (`crash-agg-<token>-<i>`). Consequences:
+   - Every row has `sequence_number = 1` for its own aggregate, so `claimPendingEvents`'s per-aggregate head-of-line rule (`NOT EXISTS` earlier unpublished `sequence_number` for the same `(aggregate_type, aggregate_id)`) never serializes unrelated events behind a stuck predecessor.
+   - Kafka record keys are `aggregateType:aggregateId` (murmur2 partitioning), so unique aggregate IDs spread the batch across all topic partitions and also avoid any same-aggregate ordering ambiguity in `EventVerifier` (which keys ordering checks by `AggregateKey`).
+2. **Consumer starts first.** Launches `KafkaInboxConsumerCli` with a per-run unique `consumer_name` and `group.id` by default and waits for its `Inbox consumer started` log banner.
+3. **Worker A starts.** Launches `OutboxRelayWorkerCli` with `LYAPUNOV_WORKER_ID` = worker A id, `LYAPUNOV_WORKER_BATCH_SIZE` = `--worker-batch-size`, `LYAPUNOV_WORKER_LEASE_SECONDS` = `--lease-seconds`, `LYAPUNOV_WORKER_POLL_MILLIS` = `--poll-millis` (default `50`), `LYAPUNOV_WORKER_HEARTBEAT_SECONDS` = `--heartbeat-seconds` (default `1`). `OutboxRelayWorker.run` writes an initial `RUNNING` heartbeat synchronously (with its `instance_id`) before the first `runOneCycle()`. Each cycle claims up to `worker-batch-size` rows in one transaction (`FOR UPDATE OF e SKIP LOCKED`) and then processes them sequentially: `publisher.publish(event)` (`KafkaEventPublisher`, `acks=all`, `enable.idempotence=true` enforced) followed by fenced `markPublished`.
+4. **Kill-window trigger.** Polls PostgreSQL roughly every 10 ms using DB `clock_timestamp()` (not the harness wall clock) until both hold simultaneously for this `correlation_id`:
+   - `COUNT(status = 'PUBLISHED') >= --min-published-before-kill`, **and**
+   - `COUNT(status = 'CLAIMED' AND claimed_by = workerAId AND lease_expires_at > clock_timestamp()) >= --min-abandoned-claimed`.
+
+   Because both must be satisfiable inside one worker claim batch, CLI validation enforces `worker-batch-size >= min-published-before-kill + min-abandoned-claimed` and `min-published-before-kill + min-abandoned-claimed <= events`. If worker A exits on its own before the trigger, the run fails immediately.
+5. **Hard kill.** Records `killNanos = System.nanoTime()`, calls `workerA.destroyForcibly()` and `workerA.waitFor(15, SECONDS)`. Why `destroyForcibly()` specifically:
+
+   | Mechanism | OS / JVM effect | Exit code | `worker_heartbeats.status` afterwards |
+   | --- | --- | --- | --- |
+   | `process.destroy()` (SIGTERM on Linux) | JVM runs shutdown hooks; `OutboxRelayWorker.close` calls `stopHeartbeatReporting()` → `markStopped` | `0` (graceful) | `STOPPED` |
+   | `WORKER_CRASH` chaos command (`ReliabilityEvidenceCli`) | Fault thrown inside worker, caught by crash watchdog / clean close path | `70` | `STOPPED` |
+   | `process.destroyForcibly()` (this experiment) | Linux `SIGKILL` / Windows `TerminateProcess` — **no** shutdown hook, **no** `finally` block | Non-zero (`137` on Linux SIGKILL; `1` from JDK `TerminateProcess` on Windows) | Stays `RUNNING` with frozen `last_seen_at` |
+
+6. **Post-kill snapshot (taken strictly after A is dead).** Only after `waitFor` has returned and `workerA.isAlive()` is `false` does the harness read `outbox_events` for this `correlation_id`. Snapshotting after death eliminates any race where A marks a row `PUBLISHED` between the snapshot and the kill signal. It records:
+   - `publishedBeforeKill` (IDs of rows already `PUBLISHED`),
+   - `abandonedIds` (all rows still `status = 'CLAIMED'`; asserts `claimed_by == workerAId` and non-null `claim_token`),
+   - per-event `lease_expires_at` and `claim_token` for every `CLAIMED` row (saved in memory because later updates overwrite them),
+   - `unexpiredLeaseCountAtKill` and `minLeaseRemainingAtKillMillis` computed with PostgreSQL `clock_timestamp()` in the same query (must equal `abandonedClaimedAtKill` and be `> 0` respectively — this proves A died holding **live** leases that nobody stole early),
+   - `workerADistinctClaimedEvents` from `event_history` (`action = 'EVENT_CLAIMED' AND worker_id = workerAId`).
+7. **Worker B starts and reclaims after lease expiry.** Worker B is launched immediately after the snapshot (while A's abandoned leases are still unexpired) and polls with the same `lease-seconds` setting.
+   - **Reclaim predicate:** `claimPendingEvents` selects rows matching `(status = 'PENDING' AND (next_attempt_at IS NULL OR next_attempt_at <= clock_timestamp())) OR (status = 'CLAIMED' AND lease_expires_at < clock_timestamp())`. Reclaim is therefore gated **purely on `outbox_events.lease_expires_at` using PostgreSQL's `clock_timestamp()`** — `worker_heartbeats` is never consulted.
+   - **Why recovery is verified via `event_history` and `claim_token`, not `retry_count`:** lease reclaim assigns a fresh `claim_token`, sets `claimed_by` and a new `lease_expires_at`, and inserts an `EVENT_CLAIMED` row into `event_history` with `details.claimToken`, but it does **not** increment `retry_count` (only publish `recordFailure` increments `retry_count`). Asserting `retry_count` growth would wrongly fail on pure lease recovery.
+   - **Why claim-token rotation is read from `event_history`:** `markPublished` sets `status = 'PUBLISHED', claimed_by = NULL, claim_token = NULL, lease_expires_at = NULL` fenced on `status = 'CLAIMED' AND claimed_by = ? AND claim_token = ? AND lease_expires_at > clock_timestamp()`. After publishing, `outbox_events.claim_token` is `NULL`. The harness instead reads append-only `event_history.details->>'claimToken'` for `workerBId`'s `EVENT_CLAIMED` rows and checks each abandoned event received a token different from A's token captured at snapshot. That same `claim_token` + lease fence is what prevents a stale token holder from marking a reclaimed row published.
+   - **Premature reclaim accounting (`prematureReclaimCount`):** for each abandoned event ID, takes worker B's first `EVENT_CLAIMED` `occurred_at` and compares it to that event's snapshot `lease_expires_at` via `countPrematureReclaims(leaseExpiries, reclaimTimestamps, 100)`. The `100` ms tolerance exists because `event_history.occurred_at` defaults to `NOW()` (PostgreSQL **transaction start** timestamp), which can slightly precede the `clock_timestamp()` used inside the claim update. Only B claims on IDs present in `abandonedLeaseExpiries` are passed to this check (B also claims fresh `PENDING` rows that have no post-kill lease expiry in the map, and `countPrematureReclaims` intentionally throws on unknown keys). `minReclaimTimestampMinusLeaseExpiryMillis` reports `min(firstReclaimOccurredAt - leaseExpiresAt)` with zero tolerance subtracted for transparency.
+   - **Timing metrics:** `killToFirstReclaimByBMillis` is measured from `killNanos` to when the harness's DB poll (every 40 ms) first observes a `EVENT_CLAIMED` row by worker B — so it includes commit visibility and polling granularity. `killToAllOutboxPublishedMillis` is measured from `killNanos` to when DB polling first observes all `batchSize` rows `PUBLISHED` (`PENDING = 0`, `CLAIMED = 0`, other statuses `0`).
+8. **Drain, heartbeat freeze and consumer convergence.**
+   - Asserts `outboxPublishedCount == batchSize`, `outboxPendingCount == outboxClaimedCount == outboxOtherStatusCount == 0`, `eventHistoryPublishedRowsForBatch == batchSize` (count of `EVENT_PUBLISHED` history rows for the `correlation_id` — one per outbox row marked `PUBLISHED` in DB, independent of physical Kafka duplicates), and `publishedBeforeKillReclaimedByB == 0` (no already-`PUBLISHED` row was reclaimed and republished by B).
+   - Stops worker B cleanly (`destroy()` with `destroyForcibly()` fallback) and re-reads worker A's `worker_heartbeats` row: asserts `status` is still `RUNNING` and `last_seen_at` (millisecond epoch read from the row) is **identical** to the value read right after the kill (`workerAHeartbeatFrozenAfterKill = true`).
+   - Waits (up to `--timeout-seconds`) until for this run's `consumer_name`:
+     - `consumer_processed_events` has `batchSize` rows (and all `batchSize` event IDs belong to this batch: `consumerProcessedMatchingBatchIds == batchSize`), so `consumerBusinessEffectRows == batchSize` and `consumerDistinctBusinessEffectEventIds == batchSize`;
+     - `consumer_inbox` has `batchSize` rows, all with `processed_at IS NOT NULL` (`consumerInboxRows == consumerProcessedInboxRows == batchSize`);
+     - `consumer_dead_letters` has `0` rows for this `consumer_name` (`consumerDeadLetterRows == 0`);
+     - `consumerGroupPartitionsCaughtUp == partitions`, computed via `AdminClient`: committed group offset (`listConsumerGroupOffsets`) `>=` latest log end offset (`listOffsets(OffsetSpec.latest())`) with end offset `> 0` on **every** partition. `KafkaInboxConsumer` calls `commitSync` per record including `DUPLICATE`-branch records, so offset catch-up and duplicate absorption are consistent with each other.
+
+### Physical Kafka records vs `ReliabilityVerifier` vs business effects
+
+Three different numbers answer three different questions, and this harness reports all of them side by side without conflating them:
+
+| Layer | Question answered | Metric(s) | Can exceed `batchSize` after a hard kill? |
+| --- | --- | --- | --- |
+| PostgreSQL outbox state machine | How many outbox rows completed `PUBLISHED`? | `outboxPublishedCount`, `eventHistoryPublishedRowsForBatch` | No — each outbox row is marked `PUBLISHED` once (asserted `== batchSize`) |
+| Kafka physical log | How many physical records were appended for this correlation ID? | `physicalKafkaRecordsForBatch`, `kafkaDistinctEventIds`, `kafkaUnknownEventIdsForCorrelation`, `extraPhysicalKafkaCopies = physicalKafkaRecordsForBatch - batchSize` | **Yes** — kill after `producer.send` ack but before `markPublished` commit leaves a `CLAIMED` row that a later worker republishes |
+| Consumer business projection | How many distinct events produced a committed business effect? | `consumerBusinessEffectRows`, `consumerDistinctBusinessEffectEventIds` | No — PK `(consumer_name, event_id)` + transactional `consumer_inbox` deduplication |
+
+How the consumer produces one effect from two physical Kafka records: `JdbcInboxProcessor` runs `JdbcKafkaInboxWork.execute` and the `INSERT INTO consumer_inbox ... ON CONFLICT (consumer_name, event_id) DO NOTHING` (plus `processed_at` update) inside **one** PostgreSQL transaction and only on the first-time `PROCESSED` branch; `JdbcKafkaInboxWork` also inserts `consumer_processed_events` with `ON CONFLICT (consumer_name, event_id) DO NOTHING` on PK `(consumer_name, event_id)`. On the `DUPLICATE` branch `work.execute` is not called and the Kafka offset is still committed by the consumer.
+
+`ReliabilityVerifier` is then run in-process scoped to this run (`LYAPUNOV_JDBC_URL`/`LYAPUNOV_DB_USER`/`LYAPUNOV_DB_PASSWORD`/`KAFKA_BOOTSTRAP_SERVERS`, `LYAPUNOV_KAFKA_TOPIC` = run topic, `LYAPUNOV_VERIFIER_CORRELATION_ID` = run correlation ID, `LYAPUNOV_VERIFIER_GROUP_ID` = fresh UUID consumer group, `LYAPUNOV_VERIFIER_TIMEOUT_SECONDS = 30`). The harness parses its text report (`Expected events`, `Missing`, `Duplicates`, `Ordering issues`, `Unexpected`, `Outside Kafka retention`, `RELIABLE`, `Verdict`) and records:
+
+- `verifierExpected`, `verifierMissing`, `verifierDuplicates`, `verifierOrderingIssues`, `verifierUnexpected`, `verifierOutsideRetention` (all asserted equal to `batchSize` / `0` except `verifierDuplicates`, which is observed honestly),
+- `verifierExitCode`, `verifierReliable`, `verifierRawVerdict` (the exact verdict line printed by `ReliabilityVerifier`), and `verifierVerdict` (`"PASS"` iff `verifierReliable` is true, else `"FAIL"`).
+
+**Crucial distinction:** on a fresh `cleanup.policy=delete` topic where `Missing = Unexpected = Ordering = OutsideRetention = 0`, `ReliabilityVerifier` returns `RELIABLE = true` / exit `0` / `PASS` **if and only if `Duplicates == 0`**. If a physical duplicate occurred (as in our committed local run), `ReliabilityVerifier` exits `1` with `verifierRawVerdict = FAIL` and `summary.verifierRawVerdict = "FAIL"` is stored in the harness `PASS` report. The harness never forces `verifierVerdict` to `PASS` on a duplicated topic, and its own top-level `verdict` is `PASS` because the experiment's hypothesis is **crash recovery + at-least-once delivery absorbed by transactional inbox deduplication**, not zero Kafka duplicates.
+
+### Limits and non-claims
+
+- **Guarantee claimed: at-least-once Kafka delivery + transactional consumer inbox deduplication.** Never exactly-once Kafka delivery. `KafkaEventPublisher` enforces `enable.idempotence=true` and `acks=all`, but Kafka producer idempotence deduplicates retries **within one producer session (producer ID / epoch)**; a replacement worker JVM is a new `KafkaProducer` with a new producer ID republishing an event whose earlier send already succeeded, so cross-process lease reclaim legitimately produces physical duplicates.
+- **Wall-clock timings are local measurements, not stability proofs or SLOs.** `killToFirstReclaimByBMillis` and `killToAllOutboxPublishedMillis` include remaining lease time, fresh OS process + JVM startup, HikariCP pool and Flyway schema validation (`SchemaBootstrap.apply` runs on worker startup), Kafka producer/consumer initialization, and 40 ms harness polling intervals. No formal Lyapunov stability function or mathematical convergence theorem is proven by these numbers.
+- **Outbox recovery does not use `worker_heartbeats`.** A `SIGKILL`ed worker leaves a `RUNNING` row in `worker_heartbeats` forever (with a frozen `last_seen_at`) unless cleaned up by an operator or `--cleanup`. Health checks detect this via heartbeat age (`LYAPUNOV_HEARTBEAT_STALE_SECONDS`, default 60 s), not via `status`. Outbox recovery latency therefore depends only on `lease_expires_at`, not on heartbeat staleness detection.
+- **Leases are fixed at claim time, not extended during batch publishing.** `OutboxRelayWorker` heartbeats on a timer, but heartbeats do **not** renew `outbox_events.lease_expires_at`. For a live worker publishing slowly (large `--worker-batch-size`, slow broker, `--lease-seconds` too small), later events in the same batch can pass their lease expiry before `markPublished`: the fence rejects the mark (`staleClaimCount` increments), and another worker can reclaim and republish those rows after expiry — at-least-once duplicates absorbed by the inbox. In this experiment `--lease-seconds >= 2` (default `5`) is enforced and the harness kills A while `minLeaseRemainingAtKillMillis > 0` and B only after A is confirmed dead.
+- **Partition catch-up assumes every partition received at least one record.** `consumerGroupPartitionsCaughtUp` requires `endOffset > 0` on each partition; if you configure a tiny `--events` relative to a large `--partitions` and a partition receives zero records, convergence will time out and exit `1`. Defaults (`events = 200`, `partitions = 3`) populate all partitions comfortably.
+- **Deduplication scope is `(consumer_name, event_id)` inside the PostgreSQL inbox transaction.** A different `consumer_name` is a separate subscriber and processes the event once for itself. External side effects outside that DB transaction (HTTP calls, emails, payment APIs) are **not** made idempotent by `consumer_inbox`; they still require application-level idempotency keys (see [INTEGRATING_YOUR_APPLICATION.md](INTEGRATING_YOUR_APPLICATION.md)).
+- **Shared database / Compose interference:** `lyapunov-worker` from `docker-compose.yml` claims `PENDING` outbox rows **regardless of topic name** (it does not filter by topic in SQL). On shared local Compose you must pause or stop `lyapunov-worker` (or `docker compose stop worker`) during the run so A's claims and B's reclaims are not perturbed by a third worker. Compose's long-lived consumer uses its own `consumer_name` and topic and does not interfere with this run's consumer metrics.
+
+### Command and options
+
+Build the shaded jar (`./mvnw -DskipTests package`) if you want to run against `target/lyapunov-0.3.1-all.jar` (child JVM classpath resolution defaults to `LYAPUNOV_CLASSPATH` if set, then Surefire's test classpath under Maven tests, then `java.class.path` / `target/classes` + shade jar):
+
+```bash
+# On shared local Compose: pause the long-lived worker (claims all PENDING outbox rows regardless of topic)
+trap 'docker unpause lyapunov-worker' EXIT
+docker pause lyapunov-worker
+
+export LYAPUNOV_JDBC_URL='jdbc:postgresql://localhost:5432/lyapunov'
+export LYAPUNOV_DB_USER='lyapunov'
+export LYAPUNOV_DB_PASSWORD='password'
+export KAFKA_BOOTSTRAP_SERVERS='localhost:9092'
+
+java -cp target/lyapunov-0.3.1-all.jar \
+  com.lyapunov.evidence.WorkerCrashRecoveryEvidenceCli \
+  --events 200 \
+  --min-published-before-kill 5 \
+  --min-abandoned-claimed 50 \
+  --lease-seconds 5 \
+  --report-dir reports/evidence \
+  --report-name worker-crash-recovery \
+  --cleanup
+```
+
+Omit `--cleanup` (the default) to leave the run's `outbox_events`, `event_history`, inbox/projection rows, heartbeats, consumer group offsets and per-run topic in place for interactive inspection. Always use a unique `--report-name` when keeping old runs — the harness writes `<report-name>.json`, `<report-name>.md`, `<report-name>-worker-a.log`, `<report-name>-worker-b.log` and `<report-name>-consumer.log`, overwriting files with that exact basename.
+
+| Option | Default | Validation and meaning |
+| --- | --- | --- |
+| `--events N` | `200` | Batch size, integer `> 0` |
+| `--min-published-before-kill N` | `5` | Minimum `PUBLISHED` rows at kill trigger, integer `>= 1` |
+| `--min-abandoned-claimed N` | `50` | Minimum unexpired `CLAIMED` rows at kill, integer `>= 1`; requires `minPub + minAbandoned <= events` |
+| `--worker-batch-size N` | `100` | `LYAPUNOV_WORKER_BATCH_SIZE`, integer `>= min-published-before-kill + min-abandoned-claimed` |
+| `--lease-seconds N` | `5` | `LYAPUNOV_WORKER_LEASE_SECONDS`, integer `>= 2` |
+| `--timeout-seconds N` | `90` | Per-phase timeout in seconds (kill trigger, outbox drain, consumer convergence, Kafka scan), integer `>= 1` |
+| `--partitions N` | `3` | Integer `1..100`. Partitions for an auto-created per-run topic; if `--topic` names an existing topic, its actual partition count must equal `--partitions` or step `topic_created_and_batch_enqueued` fails (exit `1`) |
+| `--poll-millis N` | `50` | `LYAPUNOV_WORKER_POLL_MILLIS`, integer `>= 1` |
+| `--heartbeat-seconds N` | `1` | `LYAPUNOV_WORKER_HEARTBEAT_SECONDS`, integer `>= 1` |
+| `--topic NAME` | `lyapunov-crash-<12hex>` | Non-blank topic; auto-created with `partitions` and replication `1` if absent (`TopicExistsException` tolerated) |
+| `--consumer-name NAME` | `lyapunov-crash-consumer-<12hex>` | Non-blank inbox `consumer_name` |
+| `--group-id ID` | `lyapunov-crash-group-<12hex>` | Non-blank `LYAPUNOV_CONSUMER_GROUP_ID` |
+| `--cleanup` or `--cleanup=true\|false` | `false` | Boolean `true`/`false` only (`--cleanup=maybe` → exit `2`). Bare flag only: `--cleanup false` with a space is rejected as a positional argument. Deletes **only** this run's rows, heartbeats, consumer group offsets and (only when `--topic` was not passed) topic after child processes stop |
+| `--report-dir PATH` | `reports/evidence` | Non-blank output directory (created if missing) |
+| `--report-name BASE` | `worker-crash-recovery` | Basename matching `[A-Za-z0-9][A-Za-z0-9._-]*` (no `/`, `\`, spaces or `..` prefix); do not pass `real-process-failure-recovery`, `publish-window-dedup` or `consumer-inbox-dedup` unless you intend to overwrite those reports |
+| `--classpath CP` | auto-resolved | Child JVM classpath, returned verbatim when non-blank. Otherwise `LYAPUNOV_CLASSPATH` env, then `surefire.test.class.path` (so `mvn test` child JVMs always load freshly compiled `target/classes` rather than a stale shade jar), then `java.class.path` (prepending `target/classes` when `target/classes` exists and `java.class.path` is not already an `-all.jar` or classes path), then newest `target/*-all.jar` |
+| `--jdbc-url`, `--db-user`, `--db-password`, `--bootstrap-servers` | env | Env fallbacks: `LYAPUNOV_JDBC_URL` (then `LYAPUNOV_DB_URL`), `LYAPUNOV_DB_USER`, `LYAPUNOV_DB_PASSWORD`, `KAFKA_BOOTSTRAP_SERVERS` (default `localhost:9092`). Outside `--help`, `jdbc-url`, `db-user`, `db-password` and non-blank `bootstrap-servers` are required (checked before connecting); `KafkaClientConfig.applySecurity` applies TLS/SASL env settings |
+
+CLI and exit-code contract:
+
+- Supports `--key value`, `--key=value`, bare `--cleanup`, `--help` and `-h`. Rejects unknown options, positional arguments, duplicate options (across `--key value` and `--key=value` forms alike), missing values (including a space-separated value token starting with `--`), blank values, and non-integer integers with exit code `2`.
+- **Validation order:** all CLI syntax, range and cross-field checks run **before** `--help` handling (so `--events=40 --help` or `--bogus --help` exits `2`). Plain `--help` / `-h` then prints usage and exits `0` without reading env infra vars or opening DB/Kafka connections. Without `--help`, infra env requirements are validated next and exit `2` on failure, also before opening DB/Kafka connections or spawning child JVMs.
+- Exit codes: **`0`** every step `PASS` and `EvidenceReport.verdict = PASS` (and `--cleanup` succeeded if requested); **`1`** scenario failure, assertion failure, child-process early exit, timeout, `--cleanup` failure or report write failure; **`2`** invalid CLI arguments or missing/invalid infra configuration.
+- Failure handling still writes the report: any exception inside the scenario is caught into a `scenario_error` step with `status = FAIL`, remaining child processes are stopped in `finally` (`destroy()` → 3 s `waitFor` → `destroyForcibly()`), and `EvidenceReport` (`scenario = "worker-crash-recovery"`) is written with `verdict = FAIL` before returning `1`.
+
+Exact `--cleanup` scope (never touches `chaos_commands` or foreign rows):
+
+1. All child processes are already stopped in `finally` before cleanup begins.
+2. In one JDBC transaction: deletes `consumer_dead_letters`, `consumer_inbox`, `consumer_processed_events` rows where `consumer_name` matches this run; `event_history` rows where `correlation_id` matches this run; any `api_idempotency_keys` rows referencing this run's outbox IDs (FK safety); `outbox_events` rows where `correlation_id` matches this run; and `worker_heartbeats` rows where `worker_id IN (workerAId, workerBId)`.
+3. Kafka via `AdminClient`: if `--topic` was **not** explicitly passed, deletes the per-run topic first (so broker-side offset cleanup for deleted topic partitions proceeds asynchronously and cannot block on `GroupSubscribedToTopicException`), then calls `deleteConsumerGroups` (ignoring `GroupIdNotFoundException` / `GroupNotEmptyException`) and polls `listConsumerGroupOffsets` until empty (up to 60 s for async purge). If `--topic` **was** explicitly passed, the topic is never deleted and the harness retries `deleteConsumerGroupOffsets` / `deleteConsumerGroups` (handling `GroupSubscribedToTopicException` and `GroupNotEmptyException` while group membership expires) until offsets are gone or the 60 s deadline elapses.
+4. `metrics.cleanupPerformed` is `true` **only** when `--cleanup` was requested **and** every cleanup step succeeded (`false` when `--cleanup` is omitted, even though child processes are always stopped).
+
+### Measured local run (2026-12-29 UTC, local Compose Kafka 3.7 + PostgreSQL 16)
+
+Committed report and process logs:
+
+- [`reports/evidence/worker-crash-recovery.json`](../reports/evidence/worker-crash-recovery.json) and [`.md`](../reports/evidence/worker-crash-recovery.md) — harness `verdict = PASS`, elapsed `41.08s` (`2026-12-29T18:27:39.332Z` → `18:28:20.412Z`), all 8 steps `PASS` (7 scenario steps + `cleanup`).
+- [`worker-crash-recovery-worker-a.log`](../reports/evidence/worker-crash-recovery-worker-a.log), [`worker-crash-recovery-worker-b.log`](../reports/evidence/worker-crash-recovery-worker-b.log), [`worker-crash-recovery-consumer.log`](../reports/evidence/worker-crash-recovery-consumer.log) — captured stdout/stderr of the three real child JVMs (`ProcessBuilder.redirectErrorStream(true)` + file redirect).
+
+Run parameters: defaults except `--cleanup` (`--events 200`, `--min-published-before-kill 5`, `--min-abandoned-claimed 50`, `--worker-batch-size 100`, `--lease-seconds 5`, `--partitions 3`, `--timeout-seconds 90`, `--poll-millis 50`, `--heartbeat-seconds 1`), auto-created topic `lyapunov-crash-5aa296f3bdcb` (3 partitions), `activeChaosCommandsAtStart = 0`, executed on Windows with `lyapunov-worker` Docker container paused during the run and unpaused afterwards.
+
+#### Kill window and worker identity
+
+| Metric | Measured value |
+| --- | --- |
+| `batchSize` / `partitions` / `workerBatchSize` / `leaseSeconds` | `200` / `3` / `100` / `5` |
+| `workerAAliveAtKillTrigger` → `workerAAliveAfterKill` | `true` → `false` |
+| `workerAExitCode` / `workerAKillSignalToExitMillis` | `1` (Windows `TerminateProcess`; non-zero as asserted) / `0` ms (`< 1` ms at millisecond resolution) |
+| `workerAHeartbeatStatusAfterKill` / `workerAHeartbeatFrozenAfterKill` / `workerAHeartbeatStatusAtEnd` | `RUNNING` / `true` / `RUNNING` |
+| `workerAInstanceId` vs `workerBInstanceId` | `d7d424df-f1ad-4bfe-885e-5dd5688d145f` vs `3035676c-80f7-417a-9848-2203c17fb917` (distinct JVMs) |
+| `workerADistinctClaimedEvents` | `100` (A claimed one full batch of `worker-batch-size`) |
+| `publishedBeforeKill` / `abandonedClaimedAtKill` / `unexpiredLeaseCountAtKill` | `5` / `95` / `95` |
+| `minLeaseRemainingAtKillMillis` | `3514` (> 0 — every abandoned lease was still live when A died) |
+
+#### Reclaim forensics and drain
+
+| Metric | Measured value |
+| --- | --- |
+| `abandonedReclaimedByWorkerB` / `abandonedWithNewClaimToken` | `95` / `95` (100% of abandoned claims reclaimed by B with rotated `claim_token`) |
+| `prematureReclaimCount` (100 ms tx-start tolerance) | `0` |
+| `minReclaimTimestampMinusLeaseExpiryMillis` (0 tolerance) | `2240` (even with zero tolerance, the earliest B reclaim occurred `2.24s` after lease expiry) |
+| `publishedBeforeKillReclaimedByB` | `0` |
+| `killToFirstReclaimByBMillis` | `7070` |
+| `killToAllOutboxPublishedMillis` | `12316` |
+| `outboxPublishedCount` / `outboxPendingCount` / `outboxClaimedCount` / `outboxOtherStatusCount` | `200` / `0` / `0` / `0` |
+| `eventHistoryPublishedRowsForBatch` | `200` |
+
+Timeline cross-check from the committed logs (UTC = local IST `23:58` − 5h30m):
+
+- **~`18:28:04.53Z` (`T+0`):** kill trigger fires (`published = 5`, `unexpired CLAIMED = 95`), harness calls `destroyForcibly()`. Post-kill snapshot and kill step complete at `18:28:04.559Z` with `minLeaseRemainingAtKillMillis = 3514` → earliest lease expiry ≈ `18:28:08.06Z` (`T+3.5s`).
+- **`18:28:04.475Z`–`18:28:04.640Z` (consumer log):** consumer logged `1 + 1 + 3 + 1 = 6` Kafka records processed **before/around A's death**, while A's DB `PUBLISHED` count at snapshot was **5**. That proves event #6 crossed `producer.send` to Kafka but was killed before its `markPublished` committed — it stayed `CLAIMED` among the 95 abandoned rows. Zero chaos injection was needed: an ordinary OS kill hit the exact publish window.
+- **`18:28:09.090Z`–`18:28:09.871Z` (worker B log):** worker B child JVM — launched right after the snapshot — runs its startup Flyway validation and reports `Schema up to date`. This JVM + pool + Flyway startup (~4.5 s before Flyway's first log line) plus initial heartbeat and Kafka producer initialization explains why B's first reclaim happened ~`2.24s` after the earliest lease expiry rather than immediately at `T+3.5s`.
+- **`18:28:12.306Z` (consumer log):** consumer begins receiving B's published records (`Processed 1 Kafka record(s)` batches).
+- **`18:28:16.842Z` (consumer log last batch) / `18:28:16.882Z` (drain step):** all `200` outbox rows reach `PUBLISHED` at `killToAllOutboxPublishedMillis = 12316`. Summing the consumer log's `Processed N Kafka record(s)` lines gives **201 records consumed and offset-committed across 197 batches** — exactly matching the `201` physical Kafka records counted by the independent topic scan.
+
+Consumer, Kafka physical copies and Phase 1 verifier:
+
+| Metric | Measured value |
+| --- | --- |
+| `physicalKafkaRecordsForBatch` / `kafkaDistinctEventIds` / `kafkaUnknownEventIdsForCorrelation` / `extraPhysicalKafkaCopies` | `201` / `200` / `0` / `1` |
+| `consumerBusinessEffectRows` / `consumerDistinctBusinessEffectEventIds` / `consumerProcessedMatchingBatchIds` | `200` / `200` / `200` |
+| `consumerInboxRows` / `consumerProcessedInboxRows` / `consumerDeadLetterRows` | `200` / `200` / `0` |
+| `consumerGroupPartitionsCaughtUp` | `3` (of `3`) |
+| `verifierExpected` / `verifierMissing` / `verifierDuplicates` | `200` / `0` / `1` |
+| `verifierOrderingIssues` / `verifierUnexpected` / `verifierOutsideRetention` | `0` / `0` / `0` |
+| `verifierReliable` / `verifierExitCode` / `verifierVerdict` / `verifierRawVerdict` | `false` / `1` / `FAIL` / `FAIL` |
+| `cleanupPerformed` | `true` |
+
+Why `publishedBeforeKill = 5` and `workerADistinctClaimedEvents = 100` still add up with `201` physical Kafka records:
+
+- A published **6** events to Kafka (`5` marked `PUBLISHED` + `1` left `CLAIMED`).
+- B published **195** events to Kafka (`95` reclaimed `CLAIMED` rows, one of which was that already-published #6, plus the `100` fresh `PENDING` rows that A had never claimed).
+- Total `outbox_events` rows = `5` (published only by A) + `195` (published by B; one of those 195 also had A's earlier physical copy) = `200` rows → `200` `EVENT_PUBLISHED` rows, `200` `consumer_inbox` rows, `200` business effects.
+- Total physical Kafka records = `6` (from A) + `195` (from B) = `201` (`extraPhysicalKafkaCopies = 1`). `ReliabilityVerifier` therefore reports `Duplicates: 1` / `FAIL` truthfully.
+
+Cleanup and environment verification after this run: `--cleanup` deleted the run's outbox/history/inbox/projection rows and worker A/B heartbeat rows, removed consumer group offsets (`remainingGroupOffsets = 0`), and deleted topic `lyapunov-crash-5aa296f3bdcb`. Independent post-run SQL and `kafka-topics.sh --list` checks confirmed **0** remaining rows for the run's IDs in all five tables, **0** `lyapunov-crash-*` topics, all **300** pre-existing `PUBLISHED` outbox rows untouched, `chaos_commands` untouched, and `lyapunov-worker` running unpaused.
+
+Test coverage:
+
+- `WorkerCrashRecoveryEvidenceCliTest` — `--help` without infrastructure, invalid arguments/cross-field ranges (including invalid options combined with `--help`) returning `2` before infra access, coherent small-batch options with `--help` returning `0`, `countPrematureReclaims` boundary/tolerance/unknown-key/negative-tolerance behavior, and `resolveClasspath` override/fallback behavior.
+- `WorkerCrashRecoveryEvidenceIntegrationTest` — two end-to-end tests against real Testcontainers `postgres:16-alpine` and `apache/kafka:3.7.0` (`SchemaBootstrap.apply`): (1) hard-kill recovery without `--cleanup` asserting exit `0`, every step `PASS`, `chaos_commands` count unchanged, all ~60 metrics and independent SQL cross-checks (all outbox rows `PUBLISHED`, `EVENT_PUBLISHED` count, B's distinct `EVENT_CLAIMED` IDs ≥ abandoned count, inbox/projection/DLQ counts, A's heartbeat still `RUNNING` with A's `instance_id`, and all 3 log files present); (2) `--cleanup` run asserting `cleanupPerformed = true`, scoped deletion of every run row/group offset/topic while pre-inserted sentinel `outbox_events` and `worker_heartbeats` rows survive untouched.
+
+---
+
 ## What the harness observes
 
 1. **worker_start** — the real `OutboxRelayWorkerCli` process becomes `RUNNING` in `worker_heartbeats`.
@@ -315,6 +533,8 @@ Committed example output lives in `reports/evidence/`:
 - `publish-window-dedup.json` / `publish-window-dedup.md` — publish-window crash and duplicate-delivery evidence.
 - `publish-window-dedup-crash-worker.log`, `publish-window-dedup-replay-worker.log`, `publish-window-dedup-consumer.log` — stdout/stderr of the three real processes used by that scenario.
 - `consumer-inbox-dedup.json` / `consumer-inbox-dedup.md` — real consumer inbox deduplication experiment (4 physical deliveries of one event ID across 4 consumer instances absorbed into 1 business-work execution, plus distinct-event control).
+- `worker-crash-recovery.json` / `worker-crash-recovery.md` — worker hard-kill (`Process.destroyForcibly()`) and lease-based recovery experiment (95 unexpired abandoned claims reclaimed with rotated claim tokens after expiry into a fresh worker process, 201 physical Kafka copies for 200 distinct events absorbed into 200 inbox business effects).
+- `worker-crash-recovery-worker-a.log`, `worker-crash-recovery-worker-b.log`, `worker-crash-recovery-consumer.log` — stdout/stderr of the hard-killed worker A JVM, restarted worker B JVM and continuous consumer JVM from the worker crash experiment.
 - `inbox-load-benchmark.md` — database persistence benchmark results and caveats.
 - `reliability-metrics.prom` — text exposition sample from the reliability metrics exporter.
 

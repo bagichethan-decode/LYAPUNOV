@@ -270,6 +270,36 @@ docker unpause lyapunov-worker
 
 Measured on local Compose (2026-12-29): 4 target deliveries consumed and offset-committed (2 physical Kafka records plus group-offset replay) produced **3 duplicate detections, 1 business-work execution, 1 `consumer_inbox` row and 1 `consumer_processed_events` effect**, 0 dead letters, and 1 separate business effect for the distinct control event. `--cleanup` removes only that run's `consumer_name` rows, outbox IDs, group offsets and auto-generated topic afterwards. Exit codes: `0` all steps PASS, `1` failure, `2` invalid arguments (checked before touching DB/Kafka). Note that a correlation-scoped `ReliabilityVerifier` run against this topic intentionally reports `Duplicates: 1` (`FAIL`) because the topic physically holds two copies — physical copies and business effects are different things. See [docs/RELIABILITY_EVIDENCE.md](docs/RELIABILITY_EVIDENCE.md#real-consumer-inbox-deduplication-experiment).
 
+### Run worker crash and recovery evidence (hard OS process kill)
+
+`WorkerCrashRecoveryEvidenceCli` (Phase 3) launches real, unmodified `OutboxRelayWorkerCli` and `KafkaInboxConsumerCli` child JVMs against real PostgreSQL and Kafka, hard-kills worker A mid-batch with `Process.destroyForcibly()` while many claimed outbox leases are still unexpired, and then starts a fresh worker B child JVM. It proves recovery through PostgreSQL lease expiry and `claim_token` rotation (not `retry_count`, which lease reclaim does not bump), and proves transactional inbox deduplication by comparing physical Kafka record counts against committed business effects. It writes nothing to `chaos_commands`.
+
+```bash
+# Build the shaded jar first: ./mvnw -DskipTests package
+# On shared local Compose, pause the long-lived worker so it cannot claim this run's outbox rows
+trap 'docker unpause lyapunov-worker' EXIT
+docker pause lyapunov-worker
+
+LYAPUNOV_JDBC_URL='jdbc:postgresql://localhost:5432/lyapunov' \
+LYAPUNOV_DB_USER='lyapunov' \
+LYAPUNOV_DB_PASSWORD='password' \
+KAFKA_BOOTSTRAP_SERVERS='localhost:9092' \
+java -cp target/lyapunov-0.3.1-all.jar \
+  com.lyapunov.evidence.WorkerCrashRecoveryEvidenceCli \
+  --report-dir reports/evidence \
+  --report-name worker-crash-recovery \
+  --cleanup
+```
+
+Measured on local Compose (2026-12-29 UTC, Windows host, 200 events on a 3-partition per-run topic, `worker-batch-size=100`, `lease-seconds=5`, `--cleanup`):
+
+- **Hard kill during live claims:** worker A had claimed 100 rows; at the kill trigger `publishedBeforeKill = 5` and `abandonedClaimedAtKill = 95`, all 95 still `CLAIMED` by A with unexpired leases (`minLeaseRemainingAtKillMillis = 3514`). After `destroyForcibly()` A was not alive and exited non-zero (`workerAExitCode = 1` on Windows `TerminateProcess`; `137` on Linux SIGKILL). Because no JVM shutdown hook ran, A's `worker_heartbeats` row stayed `RUNNING` with an unchanged `last_seen_at` (`workerAHeartbeatFrozenAfterKill = true`), and worker B ran in a separate JVM with a different `instance_id`.
+- **Lease-gated recovery:** worker B reclaimed **95/95** abandoned rows only after lease expiry (`abandonedReclaimedByWorkerB = 95`), rotated **95/95** `claim_token`s (read from append-only `event_history` `details->>'claimToken'`, since `markPublished` nulls `outbox_events.claim_token`), with **0 premature reclaims** (`prematureReclaimCount = 0`, 100 ms transaction-timestamp tolerance) and **0** reclaims of the 5 already-`PUBLISHED` rows. Kill → first reclaim observed was `7070` ms and kill → all 200 `PUBLISHED` was `12316` ms. Both latencies are dominated by remaining lease time plus fresh child JVM startup/Flyway validation, not a hot-standby bound. Outbox ended `200 PUBLISHED / 0 PENDING / 0 CLAIMED` with `200` `EVENT_PUBLISHED` history rows.
+- **Real at-least-once duplicate absorbed by the inbox:** consumer log shows worker A had already delivered **6** Kafka records before dying while only 5 were marked `PUBLISHED` — one event died inside the publish-to-`markPublished` window. Worker B legitimately republished that event after lease reclaim, so Kafka physically held **201 records for 200 distinct event IDs** (`extraPhysicalKafkaCopies = 1`). The consumer consumed and offset-committed all **201** records and still produced **200** `consumer_inbox` rows (all processed), **200** `consumer_processed_events` business-effect rows, **0** dead letters, and 3/3 partitions caught up.
+- **Honest verifier cross-check:** Phase 1 `ReliabilityVerifier` on the same correlation ID reported `Expected: 200`, `Missing: 0`, `Duplicates: 1`, `RELIABLE: false`, exit code `1` (`verifierRawVerdict = FAIL`) because two physical Kafka records exist for one event. The harness report verdict is still `PASS` because its claim is **at-least-once delivery + transactional inbox deduplication**, never zero physical Kafka copies. (`extraPhysicalKafkaCopies` can be `0` on runs where the kill lands outside that window.)
+
+Exit codes: `0` PASS, `1` FAIL, `2` invalid arguments/missing infra config (CLI options and cross-field ranges are checked before `--help`; plain `--help` exits `0` without touching infra). `--cleanup` defaults to `false` and removes only this run's rows, consumer group offsets and auto-created topic. All recovery times above are local wall-clock measurements, not formal stability proofs. See [docs/RELIABILITY_EVIDENCE.md](docs/RELIABILITY_EVIDENCE.md#real-worker-crash-and-recovery-experiment).
+
 ### Build and test
 
 Windows:
@@ -395,6 +425,7 @@ LYAPUNOV/
 - `ExperimentRunner` is an in-memory simulation and the live verifier checks an observable snapshot. Real faults are injected by `ReliabilityEvidenceCli` / `lyapunov chaos`, not by those two tools.
 - The live verifier is retention-aware over Kafka's currently retained history (`Verification scope : Retained Kafka history only`), not over deleted log prefixes or a reset Kafka volume. It infers retention boundaries from record timestamps and `aggregateType:aggregateId` key hashing (the default `DefaultPartitioner` murmur2 rule); if a custom `partitioner.class` or mid-window partition-count change altered historical partition placement, or if a boundary is untrustworthy (fully expired empty partition with `beginOffset > 0`, invalid/future timestamps, `cleanup.policy` containing `compact`), it returns `INCONCLUSIVE` rather than guessing. Whole-table mode on a shared database still flags events published to other per-run topics as `Missing`; scope isolated runs with `LYAPUNOV_VERIFIER_CORRELATION_ID` or `--since`. See [docs/RELIABILITY_EVIDENCE.md](docs/RELIABILITY_EVIDENCE.md#retention-aware-live-verification).
 - `InboxLoadBenchmark` measures database inbox operations only, not end-to-end pipeline throughput. Real-process evidence is measured separately by `ReliabilityEvidenceCli`.
+- Outbox claim leases are fixed at claim time and are **not renewed** while a claimed batch publishes (worker heartbeats run on a separate timer and do not extend leases). If a live worker publishes a batch more slowly than `LYAPUNOV_WORKER_LEASE_SECONDS`, later `markPublished` calls fail their lease/claim-token fence (`staleClaimCount` increments) and other workers can reclaim and republish those rows after expiry — at-least-once duplicates that consumer inbox deduplication absorbs, not a duplicate-free Kafka log. Also, a hard-killed worker (`SIGKILL` / `Process.destroyForcibly()`) never runs its shutdown hook, so its `worker_heartbeats` row stays `RUNNING` with a stale `last_seen_at`; health checks use heartbeat age (`LYAPUNOV_HEARTBEAT_STALE_SECONDS`, default 60), while outbox recovery itself depends solely on `outbox_events.lease_expires_at`.
 - Consumer dead-letter inspection, replay and skip are available through the authenticated REST API (`dlq:operator`) and the unified `lyapunov consumer-dead-letters` CLI; `ConsumerDeadLetterCli` remains a standalone local tool. See [docs/DEAD_LETTER_OPERATIONS.md](docs/DEAD_LETTER_OPERATIONS.md).
 - `lyapunov dupcheck` checks only the state visible to one read-only `SELECT`, supports localhost brokers only, and injects a real duplicate Kafka record. A consumer that commits offsets before completing its work can yield a false `PASS`; see [docs/DUPCHECK.md](docs/DUPCHECK.md#limits).
 - Chaos faults are bounded operational tests for local/staging environments. Do not arm `WORKER_CRASH` or `CONSUMER_STALL` against production services.

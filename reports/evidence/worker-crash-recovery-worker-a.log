@@ -1,0 +1,17 @@
+========================================
+LYAPUNOV OUTBOX RELAY WORKER
+========================================
+Worker ID: lyapunov-crash-a-5aa296f3bdcb
+Instance ID: d7d424df-f1ad-4bfe-885e-5dd5688d145f
+Database: jdbc:postgresql://localhost:5432/lyapunov
+Kafka: localhost:9092
+Topic: lyapunov-crash-5aa296f3bdcb
+Batch size: 100
+Max retries: 8
+========================================
+23:58:00.558 INFO  org.flywaydb.core.FlywayExecutor - Database: jdbc:postgresql://localhost:5432/lyapunov (PostgreSQL 16.15)
+23:58:00.900 INFO  o.f.core.internal.command.DbValidate - Successfully validated 14 migrations (execution time 00:00.216s)
+23:58:00.990 INFO  o.f.core.internal.command.DbMigrate - Current version of schema "public": 013
+23:58:01.000 INFO  o.f.core.internal.command.DbMigrate - Schema "public" is up to date. No migration necessary.
+23:58:01.367 INFO  c.l.schema.SchemaMigrationRunner - Flyway migration complete: applied=0, version=null
+Relay worker started. Press Ctrl+C to stop.
