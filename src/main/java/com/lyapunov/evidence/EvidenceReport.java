@@ -140,8 +140,8 @@ public final class EvidenceReport {
         appendTable(out, "Measured metrics", metrics);
 
         out.append("\n## Observed steps\n\n");
-        out.append("| Step | Status | At | Details |\n");
-        out.append("| --- | --- | --- | --- |\n");
+        out.append("| Step | Status | At | Details | Note |\n");
+        out.append("| --- | --- | --- | --- | --- |\n");
         for (EvidenceStep step : steps) {
             out.append("| ")
                 .append(cell(step.name()))
@@ -151,11 +151,9 @@ public final class EvidenceReport {
                 .append(cell(String.valueOf(step.at())))
                 .append(" | ")
                 .append(cell(compact(step.details())))
-                .append(" |");
-            if (!step.note().isBlank()) {
-                out.append(' ').append(cell(step.note()));
-            }
-            out.append('\n');
+                .append(" | ")
+                .append(cell(step.note()))
+                .append(" |\n");
         }
 
         return out.toString();
@@ -274,7 +272,7 @@ public final class EvidenceReport {
     }
 
     private static String cell(String value) {
-        return value.replace("|", "\\|").replace("\n", " ");
+        return value.replace("|", "\\|").replace("\r", " ").replace("\n", " ");
     }
 
     private static Map<String, Object> copy(Map<String, Object> source) {

@@ -4,6 +4,21 @@ All notable changes to LYAPUNOV are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+### Added
+
+- **Retention-aware `ReliabilityVerifier`**: scopes PostgreSQL `PUBLISHED` rows against retained Kafka history per partition using `last_published_at` and minimum retained record timestamps (`LYAPUNOV_VERIFIER_CLOCK_SKEW_SECONDS`, `--since` / `LYAPUNOV_VERIFIER_SINCE`), separates provably retention-deleted rows from `Missing`, returns `INCONCLUSIVE` instead of a false `PASS` or false `Missing` on compaction policies or untrustworthy boundaries, and maps keys to partitions with Kafka's murmur2 default partitioner. Details and measured local runs in `docs/RELIABILITY_EVIDENCE.md`.
+- **`ConsumerDeduplicationEvidenceCli`** (`consumer-inbox-dedup` report): proves transactional consumer inbox deduplication under real Kafka redelivery, consumer-group offset rewind and fresh `KafkaInboxConsumer` instances, with a distinct-event negative control and per-run `--cleanup` (committed example in `reports/evidence/consumer-inbox-dedup.json` and `.md`).
+- **`WorkerCrashRecoveryEvidenceCli`** (`worker-crash-recovery` report): hard-kills a real `OutboxRelayWorkerCli` JVM mid-batch with `Process.destroyForcibly()` (no JVM shutdown hook, nothing written to `chaos_commands`), proves abandoned unexpired leases are reclaimed by a fresh worker JVM only after lease expiry with rotated `claim_token`s and zero premature reclaims, and reconciles physical Kafka copies against inbox business effects and correlation-scoped `ReliabilityVerifier` output (committed example in `reports/evidence/worker-crash-recovery.json` and `.md`).
+- CI `real-process-evidence` job now also runs `ConsumerDeduplicationEvidenceCli` and `WorkerCrashRecoveryEvidenceCli` against Compose PostgreSQL and Kafka and asserts their `PASS` verdicts and deduplication/lease-recovery invariants.
+
+### Changed
+
+- Shaded-jar and archive commands in operator, integration, benchmark, migration and evidence docs now reference `lyapunov-0.3.1-all.jar` (and `0.3.1` archives) instead of stale `0.2.0` artifacts; worker-heartbeat and Prometheus metric examples use the runnable `all` jar rather than `"target/...jar;..."`; the release tag example uses `vX.Y.Z`.
+
+### Fixed
+
+- `EvidenceReport` Markdown cards now render step notes in a fifth `Note` table column instead of appending them after the closing pipe of a four-column row (where GitHub-flavored Markdown silently dropped them), and strip `\r` in cells so CRLF notes cannot split table rows.
+
 ## [0.3.1] - 2026-12-26
 
 Patch release fixing a false-positive scenario verdict in the v0.3.0 workbench runner.

@@ -1,6 +1,6 @@
 # Reliability evidence and fault injection
 
-LYAPUNOV has three distinct verification modes plus a publish-window evidence harness. They answer different questions and must not be confused.
+LYAPUNOV has three core verification modes plus dedicated real-infrastructure evidence harnesses (publish-window crash, consumer inbox deduplication, and worker hard-kill lease recovery). They answer different questions and must not be confused.
 
 | Mode | Entry point | What it proves |
 | --- | --- | --- |
@@ -8,8 +8,10 @@ LYAPUNOV has three distinct verification modes plus a publish-window evidence ha
 | **Deterministic simulation** | `com.lyapunov.verifier.ExperimentRunner` | The verifier/report logic detects DROP, DUPLICATE and REORDER faults in memory |
 | **Real-process evidence** | `com.lyapunov.evidence.ReliabilityEvidenceCli` | An actual worker OS process fails, retries, recovers, is killed, and is restarted successfully |
 | **Publish-window evidence** | `com.lyapunov.evidence.PublishWindowEvidenceCli` | A real relay dies after Kafka acknowledgement but before PostgreSQL publication, then duplicate delivery is shown to produce one business effect |
+| **Consumer inbox deduplication evidence** | `com.lyapunov.evidence.ConsumerDeduplicationEvidenceCli` | Physical redelivery and consumer-group offset replay across fresh `KafkaInboxConsumer` instances are absorbed by PostgreSQL inbox deduplication into one business effect per event ID, with a distinct-event negative control |
+| **Worker crash and recovery evidence** | `com.lyapunov.evidence.WorkerCrashRecoveryEvidenceCli` | A real relay JVM hard-killed mid-batch leaves `RUNNING` heartbeats and unexpired leases that a fresh relay JVM reclaims only after lease expiry with rotated claim tokens; at-least-once duplicates yield one business effect per event |
 
-The last two modes are real-process evidence. They launch `OutboxRelayWorkerCli` and, for the publish-window scenario, `KafkaInboxConsumerCli` with `ProcessBuilder`, inject faults through PostgreSQL `chaos_commands`, observe durable state in PostgreSQL, verify Kafka with fresh consumer groups, and write JSON/Markdown evidence.
+`ReliabilityEvidenceCli` and `PublishWindowEvidenceCli` launch `OutboxRelayWorkerCli` (and for the publish-window scenario `KafkaInboxConsumerCli`) with `ProcessBuilder`, inject faults through PostgreSQL `chaos_commands`, observe durable state in PostgreSQL, verify Kafka with fresh consumer groups, and write JSON/Markdown evidence. `WorkerCrashRecoveryEvidenceCli` also launches real `OutboxRelayWorkerCli` and `KafkaInboxConsumerCli` OS processes, but kills worker A with `Process.destroyForcibly()` (an OS hard kill with no JVM shutdown hook and no `chaos_commands` rows) and measures PostgreSQL lease-expiry recovery. `ConsumerDeduplicationEvidenceCli` drives four in-process `KafkaInboxConsumer` instances (with real `JdbcInboxProcessor` and `JdbcKafkaInboxWork`) through explicit redelivery and offset rewind without injecting faults. All delivery is **at-least-once Kafka delivery with transactional consumer inbox deduplication**, not exactly-once Kafka delivery.
 
 Because the evidence harnesses share `outbox_events` but publish to unique generated Kafka topics, check a specific run with `LYAPUNOV_VERIFIER_CORRELATION_ID=<id>` on `ReliabilityVerifier`. That scopes both the outbox query and the Kafka `lyapunov-correlation-id` header to one ID, fails (exit `1`, `Verdict : INCONCLUSIVE`) if no outbox rows match, and still counts `PENDING` and `DEAD` rows as missing. Unset keeps the default whole-table scope (`Scope : whole table`, printed after the report block). Both modes read the topic from its current Kafka `beginningOffset` to its end offsets (`Retained Kafka history only`).
 
@@ -155,7 +157,7 @@ $env:KAFKA_BOOTSTRAP_SERVERS = 'localhost:9092'
 ## Run the evidence harness
 
 ```bash
-java -cp target/lyapunov-0.2.0-all.jar \
+java -cp target/lyapunov-0.3.1-all.jar \
   com.lyapunov.evidence.ReliabilityEvidenceCli \
   --report-dir reports/evidence
 ```
@@ -180,7 +182,7 @@ Exit codes: `0` means every step passed, `1` means a verification step failed, `
 ### Run the publish-window crash experiment
 
 ```bash
-java -cp target/lyapunov-0.2.0-all.jar \
+java -cp target/lyapunov-0.3.1-all.jar \
   com.lyapunov.evidence.PublishWindowEvidenceCli \
   --report-dir reports/evidence
 ```
@@ -547,9 +549,9 @@ See [LOAD_TESTING_AND_FAILURE_INJECTION.md](LOAD_TESTING_AND_FAILURE_INJECTION.m
 Faults can also be injected manually into running Compose services. The command channel is PostgreSQL, so it reaches processes other than the CLI itself:
 
 ```bash
-java -cp target/lyapunov-0.2.0-all.jar com.lyapunov.chaos.ChaosCli status
-java -cp target/lyapunov-0.2.0-all.jar com.lyapunov.chaos.ChaosCli arm BROKER_OUTAGE 5000 --by operator
-java -cp target/lyapunov-0.2.0-all.jar com.lyapunov.chaos.ChaosCli clear
+java -cp target/lyapunov-0.3.1-all.jar com.lyapunov.chaos.ChaosCli status
+java -cp target/lyapunov-0.3.1-all.jar com.lyapunov.chaos.ChaosCli arm BROKER_OUTAGE 5000 --by operator
+java -cp target/lyapunov-0.3.1-all.jar com.lyapunov.chaos.ChaosCli clear
 ```
 
 Or through the unified launcher:

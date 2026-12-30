@@ -112,6 +112,23 @@ jobs:
           java -cp "$JAR" com.lyapunov.evidence.ReliabilityEvidenceCli \
             --report-dir reports/evidence
 
+      - name: Run consumer inbox deduplication evidence harness
+        shell: bash
+        run: |
+          JAR=$(ls target/*-all.jar)
+          java -cp "$JAR" com.lyapunov.evidence.ConsumerDeduplicationEvidenceCli \
+            --report-dir reports/evidence \
+            --report-name consumer-inbox-dedup \
+            --cleanup
+
+      - name: Run worker crash and lease recovery evidence harness
+        shell: bash
+        run: |
+          JAR=$(ls target/*-all.jar)
+          java -cp "$JAR" com.lyapunov.evidence.WorkerCrashRecoveryEvidenceCli \
+            --report-dir reports/evidence \
+            --cleanup
+
       - name: Assert evidence verdicts
         shell: bash
         run: |
@@ -124,6 +141,27 @@ jobs:
             and .metrics.businessEffects == 1
             and .metrics.processedInboxRows == 1
           ' reports/evidence/publish-window-dedup.json
+          jq -e '.verdict == "PASS"' reports/evidence/consumer-inbox-dedup.json
+          jq -e '
+            .metrics.totalTargetEventDeliveries == 4
+            and .metrics.totalTargetEventWorkExecutions == 1
+            and .metrics.totalTargetEventDuplicateDetections == 3
+            and .metrics.targetBusinessEffectsAfterControl == 1
+            and .metrics.controlEventBusinessEffects == 1
+            and .metrics.deadLetterRows == 0
+          ' reports/evidence/consumer-inbox-dedup.json
+          jq -e '.verdict == "PASS"' reports/evidence/worker-crash-recovery.json
+          jq -e '
+            .metrics.workerAAliveAfterKill == false
+            and .metrics.workerAExitCode != 0
+            and (.metrics.abandonedClaimedAtKill > 0)
+            and .metrics.abandonedReclaimedByWorkerB == .metrics.abandonedClaimedAtKill
+            and .metrics.abandonedWithNewClaimToken == .metrics.abandonedClaimedAtKill
+            and .metrics.prematureReclaimCount == 0
+            and .metrics.consumerBusinessEffectRows == .metrics.batchSize
+            and .metrics.consumerDeadLetterRows == 0
+            and (.metrics.physicalKafkaRecordsForBatch >= .metrics.batchSize)
+          ' reports/evidence/worker-crash-recovery.json
 
       - name: Upload evidence
         if: always()
