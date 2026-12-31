@@ -73,7 +73,9 @@ Supported assertions evaluate observed outbox, inbox, processing and dead-letter
 
 `LYAPUNOV_CONSUMER_NAME` defaults to `lyapunov-consumer` on the API side; if you override the consumer's name in Compose, set the same value on `reliability-api` so `no_missing_events` and `no_duplicate_database_effects` query the right `consumer_processed_events` rows.
 
-Supported faults are the existing chaos commands (`BROKER_OUTAGE`, `KAFKA_LAG`, `WORKER_CRASH`, `CONSUMER_STALL`); a scenario injects at most one bounded fault and clears it in a `finally` block so it cannot leak into subsequent work. Only declarative JSON is accepted — no arbitrary JavaScript or Python sandboxing is introduced.
+Supported faults are the existing chaos commands (`BROKER_OUTAGE`, `DATABASE_OUTAGE`, `WORKER_CRASH`, `CONSUMER_STALL`, `SLOW_PUBLISH`, `POST_PUBLISH_CRASH`, `DUPLICATE_DELIVERY`); a scenario injects at most one bounded fault and clears it in a `finally` block so it cannot leak into subsequent work. Only declarative JSON is accepted — no arbitrary JavaScript or Python sandboxing is introduced.
+
+The Scenario Runner also offers four one-click **chaos presets** (`frontend/src/chaosPresets.ts`) that load (or immediately run) a complete three-event order scenario with the standard assertions: **Broker Timeout** (`BROKER_OUTAGE`), **Duplicate Delivery** (`DUPLICATE_DELIVERY`), **Worker Kill in Publish Window** (`POST_PUBLISH_CRASH`, lease-gated recovery within the 60s observation cap), and **Consumer Stall** (`CONSUMER_STALL`). All faults remain application-level hooks — the broker and database stay running while the worker/consumer code path genuinely fails. There is intentionally no poison-pill preset yet: the sample consumer work never fails on payload content, so a DLQ preset would need a dedicated failing-work hook rather than a payload trick.
 
 ## Frontend development
 

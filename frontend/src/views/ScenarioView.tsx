@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiRequest, formatJson, parseJsonPayload } from '../api';
 import { Badge, Empty, ErrorNotice, JsonBlock, SuccessNotice, timestamp } from '../components';
+import { CHAOS_FAULT_OPTIONS, CHAOS_PRESETS, presetDefinition } from '../chaosPresets';
+import type { ChaosPreset } from '../chaosPresets';
 import type {
   ComposerEvent,
   Scenario,
@@ -105,7 +107,31 @@ export function ScenarioView({ session }: Props) {
     setReport(null);
   }
 
-  async function runScenario() {
+  function applyPreset(preset: ChaosPreset) {
+    setSelectedId('');
+    setName(preset.name);
+    setDescription(preset.description);
+    setEventsText(formatJson(preset.events));
+    setFault(preset.fault);
+    setFaultDuration(preset.faultDurationMillis);
+    setSelectedAssertions([...preset.assertions]);
+    setRecoveryBudgetMs(preset.recoveryBudgetMs);
+    setWaitTimeoutMillis(preset.waitTimeoutMillis);
+    setReport(null);
+    setError(null);
+    setSuccess(null);
+  }
+
+  async function runPreset(preset: ChaosPreset) {
+    applyPreset(preset);
+    await runScenario(presetDefinition(preset), preset.name, true);
+  }
+
+  async function runScenario(
+    definitionOverride?: ScenarioDefinition,
+    nameOverride?: string,
+    forceAdHoc = false
+  ) {
     setBusy(true);
     setError(null);
     setSuccess(null);
@@ -115,9 +141,9 @@ export function ScenarioView({ session }: Props) {
         method: 'POST',
         path: '/api/v1/workbench/scenarios/run',
         body: {
-          scenarioId: selectedId || undefined,
-          name: selectedId ? undefined : name,
-          definition: definition(),
+          scenarioId: forceAdHoc || !selectedId ? undefined : selectedId,
+          name: forceAdHoc || !selectedId ? (nameOverride ?? name) : undefined,
+          definition: definitionOverride ?? definition(),
         },
       });
       setReport(result.data);
@@ -198,6 +224,44 @@ export function ScenarioView({ session }: Props) {
       <div className="grid split-60-40">
         <div>
           <div className="card">
+            <h3>One-click chaos presets</h3>
+            <p className="card-sub">
+              Armed faults are bounded application-level hooks — the broker and database stay up,
+              while the worker/consumer code path genuinely fails and recovers.
+            </p>
+            <div className="grid cols-2">
+              {CHAOS_PRESETS.map((preset) => (
+                <div
+                  key={preset.id}
+                  style={{ border: '1px solid var(--border)', borderRadius: 10, padding: 12 }}
+                >
+                  <h3 style={{ marginTop: 0 }}>{preset.title}</h3>
+                  <p className="muted small">{preset.blurb}</p>
+                  <p className="mono small">
+                    {preset.fault} · {preset.faultDurationMillis} ms
+                  </p>
+                  <div className="row">
+                    <button
+                      className="btn small"
+                      onClick={() => applyPreset(preset)}
+                      disabled={busy}
+                    >
+                      Load
+                    </button>
+                    <button
+                      className="btn small primary"
+                      onClick={() => void runPreset(preset)}
+                      disabled={busy}
+                    >
+                      Run preset
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="card">
             <h3>Scenario definition</h3>
             <div className="row" style={{ marginBottom: 12 }}>
               <select
@@ -247,9 +311,9 @@ export function ScenarioView({ session }: Props) {
                 <span>Injected fault (optional)</span>
                 <select value={fault} onChange={(e) => setFault(e.target.value)}>
                   <option value="">None</option>
-                  <option value="WORKER_CRASH">WORKER_CRASH</option>
-                  <option value="BROKER_OUTAGE">BROKER_OUTAGE</option>
-                  <option value="KAFKA_LAG">KAFKA_LAG</option>
+                  {CHAOS_FAULT_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
                 </select>
               </label>
               <label className="field">

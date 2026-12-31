@@ -7,6 +7,7 @@ All notable changes to LYAPUNOV are documented here. The format is based on [Kee
 ### Added
 
 - **`lyapunov demo` (alias `up`) one-command playground**: starts the local Compose playground services (PostgreSQL, Kafka, reliability API, relay worker, inbox consumer), waits for the API `/health` endpoint, and opens the workbench in a browser. `--no-open`, `--skip-up`, `--compose-file` and `--timeout-seconds` support headless/CI use and already-running stacks.
+- **One-click chaos presets in the workbench Scenario Runner** (Broker Timeout, Duplicate Delivery, Worker Kill in Publish Window, Consumer Stall): each loads or immediately runs a three-event order scenario with the standard assertions against the existing bounded chaos faults. The fault dropdown now lists only backend-supported faults (the previous `KAFKA_LAG` option was rejected by the API and has been removed).
 
 ## [0.4.0] - 2026-12-31
 
