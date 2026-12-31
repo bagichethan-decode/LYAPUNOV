@@ -21,6 +21,10 @@ lyapunov demo
 lyapunov verify -f examples/lyapunov-suite.yaml
 ```
 
+![LYAPUNOV workbench Scenario Runner with one-click chaos presets](docs/assets/workbench-chaos-presets.png)
+
+*The workbench Scenario Runner — one-click chaos presets (Broker Timeout, Duplicate Delivery, Worker Kill in Publish Window, Consumer Stall) against the real outbox/Kafka/inbox stack.*
+
 Package-manager installs:
 
 ```bash
@@ -130,6 +134,14 @@ See [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md) for the full service and co
 
 The simulation validates verifier logic but is not infrastructure evidence. Live verification reports only what is observable at check time. `ReliabilityEvidenceCli` and `PublishWindowEvidenceCli` use real worker OS processes and durable PostgreSQL fault commands: an application-level `ChaosException` hook makes publishing fail inside the worker **without stopping Kafka or breaking the network**, and `WORKER_CRASH` makes the worker process exit with code `70` before a new process drains the queued events. `WorkerCrashRecoveryEvidenceCli` instead uses a real OS hard kill (`Process.destroyForcibly()`, no JVM shutdown hook and no `chaos_commands`) so abandoned leases must expire before a fresh relay JVM reclaims them, and `ConsumerDeduplicationEvidenceCli` injects no fault (controlled redelivery and offset rewind only). Delivery is **at-least-once Kafka delivery with transactional consumer inbox deduplication**, never claimed as exactly-once Kafka delivery. See [docs/RELIABILITY_EVIDENCE.md](docs/RELIABILITY_EVIDENCE.md).
 
+Measured highlights from local Compose runs (full narratives and non-claims in [docs/RELIABILITY_EVIDENCE.md](docs/RELIABILITY_EVIDENCE.md)):
+
+| Experiment | Measured result |
+| --- | --- |
+| Worker hard-kill recovery | **95/95** abandoned claims reclaimed only after lease expiry (0 premature, 95/95 tokens rotated); **201** physical Kafka records → **200** business effects, 0 dead letters |
+| Consumer inbox dedup | 4 deliveries (2 physical + offset-replay) → **1** business effect, 3 duplicate detections, 0 dead letters |
+| Publish-window crash | Duplicate Kafka copy after crash-before-mark → **1** business effect, group committed past both copies |
+
 ## Technology Stack
 
 | Category | Technologies |
@@ -146,29 +158,11 @@ The simulation validates verifier logic but is not infrastructure evidence. Live
 
 ## Getting Started
 
-### Prerequisites
-- Java 21
-- Docker Desktop (running)
-- Git
+Prerequisites: Java 21 (to build/run from source), Docker Desktop (running), and Git. Binary/source installs and environment variables: [docs/INSTALLATION.md](docs/INSTALLATION.md).
 
-For binary installation, source installation and environment variables, see [docs/INSTALLATION.md](docs/INSTALLATION.md).
+### Fastest path: one-command playground
 
-### Start the stack
-
-```bash
-git clone https://github.com/bagichethan-decode/LYAPUNOV.git
-cd LYAPUNOV
-docker compose up --build -d
-docker compose ps
-```
-
-The first build compiles the application inside Docker and may take a few minutes.
-
-> **Local demo only:** PostgreSQL and Kafka host ports are bound to `127.0.0.1`, use a default development password and plaintext Kafka listeners. Beyond local development, supply secrets and configure TLS/SASL in an environment-specific deployment; do not expose this stack directly.
-
-### One-command playground
-
-From a source checkout (Docker must be running), build the shaded jar and run `lyapunov demo` (alias `lyapunov up`). It starts the playground services (`postgres`, `kafka`, `reliability-api`, `worker`, `consumer`), waits for the API health endpoint, and opens the workbench in your browser:
+From a source checkout, build the shaded jar and run `lyapunov demo` (alias `lyapunov up`). It starts `postgres`, `kafka`, `reliability-api`, `worker` and `consumer`, waits for health, and opens the workbench:
 
 ```bash
 ./mvnw -q -DskipTests package
@@ -181,18 +175,18 @@ $jar = (Get-Item target\*-all.jar).FullName
 java -jar $jar demo
 ```
 
-Useful flags: `--no-open` (headless/CI: print the URL without opening a browser), `--skip-up` (stack already running; only wait and open), `--compose-file <path>`, and `--timeout-seconds <n>`. Stop the playground with `docker compose down`. The manual `docker compose up --build -d` flow above remains supported.
+Flags: `--no-open` (headless/CI), `--skip-up` (already running), `--compose-file`, `--timeout-seconds`. Manual alternative without a local build: `docker compose up --build -d` in a checkout (first build may take minutes); stop with `docker compose down`.
 
-### Check health
+> **Local demo only:** ports bind to `127.0.0.1` with demo credentials and plaintext Kafka — do not expose this stack directly; see [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md#localdemo-only-deployment-boundary).
+
+### Verify and open the workbench
 
 ```bash
 curl http://localhost:8080/api/v1/health
 curl http://localhost:8081/health
 ```
 
-### Open the developer workbench
-
-Browse to `http://127.0.0.1:8081/` and click **Local demo** (or enter your configured API token), then **Connect**. The React + TypeScript workbench provides a dashboard, event composer with JSON payload editing, principal-scoped event collections, an event lifecycle inspector, declarative scenario execution on the existing chaos engine, dead-letter operations and live metrics. Built static assets are bundled in the shaded JAR and Docker image, so no separate frontend service is required. See [docs/WORKBENCH.md](docs/WORKBENCH.md).
+Browse to `http://127.0.0.1:8081/` and click **Local demo** (or enter your API token) → **Connect**. The bundled React workbench (dashboard, composer, inspector, scenario runner with chaos presets, DLQ, metrics) needs no separate frontend service — see [docs/WORKBENCH.md](docs/WORKBENCH.md).
 
 ### Create an event and watch it flow
 
@@ -300,13 +294,13 @@ java -cp "$JAR" \
   --report-dir reports/evidence
 ```
 
-A `PASS` verdict means the worker was observed before the fault, retried an application-level broker-failure simulation, recovered, exited with code `70` on an injected crash, stayed queued while down, drained after restart, and produced one observed copy of each injected event in that run. The `BROKER_OUTAGE` fault throws inside `KafkaEventPublisher` and does **not** stop Kafka, isolate the network, or simulate a real broker outage. Delivery is still **at-least-once** with transactional inbox deduplication; one observed copy in a run is not a general exactly-once Kafka guarantee. Reports are written to `reports/evidence`. Details are in [docs/RELIABILITY_EVIDENCE.md](docs/RELIABILITY_EVIDENCE.md).
+A `PASS` means the worker retried the application-level broker-failure hook, recovered, exited `70` on the injected crash, stayed queued while down, then drained — one observed copy per injected event in that run. `BROKER_OUTAGE` throws inside `KafkaEventPublisher`; it does **not** stop Kafka or the network. Reports land in `reports/evidence`; details: [docs/RELIABILITY_EVIDENCE.md](docs/RELIABILITY_EVIDENCE.md).
 
-Run `com.lyapunov.evidence.PublishWindowEvidenceCli` for the publish-window crash experiment: it kills a real relay after Kafka acknowledgement but before PostgreSQL marks the event `PUBLISHED`, waits for the consumer group to commit past both Kafka copies, then proves duplicate delivery produces only one business effect through the transactional inbox.
+Run `com.lyapunov.evidence.PublishWindowEvidenceCli` to kill a relay after Kafka ack but before `PUBLISHED`: both copies are consumed and committed past, yet only one business effect lands. Details: [docs/RELIABILITY_EVIDENCE.md#run-the-publish-window-crash-experiment](docs/RELIABILITY_EVIDENCE.md#run-the-publish-window-crash-experiment).
 
 ### Run real consumer deduplication evidence
 
-`ConsumerDeduplicationEvidenceCli` exercises the unmodified `KafkaInboxConsumer` (with the real `JdbcInboxProcessor` and `JdbcKafkaInboxWork` behind a pass-through counting work decorator) on a real broker and PostgreSQL. It publishes one uniquely identified event through the real `OutboxRelayWorker`, processes it, delivers the identical event again as a second physical Kafka record, rewinds the consumer group offset to replay both records with fresh consumer instances, and finishes with a distinct-event negative control.
+`ConsumerDeduplicationEvidenceCli` redelivers one event as a second physical Kafka record and replays both via consumer-group offset rewind across fresh consumer instances (plus a distinct-event control), using the unmodified `KafkaInboxConsumer` on a real broker and PostgreSQL.
 
 ```bash
 # On shared local Compose, pause the long-lived worker so it cannot claim the experiment's outbox rows
@@ -324,11 +318,11 @@ java -cp "$JAR" \
 docker unpause lyapunov-worker
 ```
 
-Measured on local Compose (2026-12-29): 4 target deliveries consumed and offset-committed (2 physical Kafka records plus group-offset replay) produced **3 duplicate detections, 1 business-work execution, 1 `consumer_inbox` row and 1 `consumer_processed_events` effect**, 0 dead letters, and 1 separate business effect for the distinct control event. `--cleanup` removes only that run's `consumer_name` rows, outbox IDs, group offsets and auto-generated topic afterwards. Exit codes: `0` all steps PASS, `1` failure, `2` invalid arguments (checked before touching DB/Kafka). Note that a correlation-scoped `ReliabilityVerifier` run against this topic intentionally reports `Duplicates: 1` (`FAIL`) because the topic physically holds two copies — physical copies and business effects are different things. See [docs/RELIABILITY_EVIDENCE.md](docs/RELIABILITY_EVIDENCE.md#real-consumer-inbox-deduplication-experiment).
+Measured: **4 deliveries → 1 business effect** (3 duplicate detections, 0 dead letters; the distinct control event processed separately). `--cleanup` removes only this run's data; exit codes `0/1/2` = PASS/FAIL/invalid args. A correlation-scoped verifier intentionally flags the physical duplicate (`Duplicates: 1`) — copies ≠ effects. Full run: [docs/RELIABILITY_EVIDENCE.md#real-consumer-inbox-deduplication-experiment](docs/RELIABILITY_EVIDENCE.md#real-consumer-inbox-deduplication-experiment).
 
 ### Run worker crash and recovery evidence (hard OS process kill)
 
-`WorkerCrashRecoveryEvidenceCli` (Phase 3) launches real, unmodified `OutboxRelayWorkerCli` and `KafkaInboxConsumerCli` child JVMs against real PostgreSQL and Kafka, hard-kills worker A mid-batch with `Process.destroyForcibly()` while many claimed outbox leases are still unexpired, and then starts a fresh worker B child JVM. It proves recovery through PostgreSQL lease expiry and `claim_token` rotation (not `retry_count`, which lease reclaim does not bump), and proves transactional inbox deduplication by comparing physical Kafka record counts against committed business effects. It writes nothing to `chaos_commands`.
+`WorkerCrashRecoveryEvidenceCli` hard-kills a real relay JVM mid-batch (`Process.destroyForcibly()`, no shutdown hook, nothing written to `chaos_commands`); a fresh relay JVM must wait for lease expiry, then reclaim with rotated claim tokens.
 
 ```bash
 # Build the shaded jar first: ./mvnw -DskipTests package
@@ -348,14 +342,9 @@ java -cp "$JAR" \
   --cleanup
 ```
 
-Measured on local Compose (2026-12-29 UTC, Windows host, 200 events on a 3-partition per-run topic, `worker-batch-size=100`, `lease-seconds=5`, `--cleanup`):
+Measured (200 events, hard kill mid-batch, local Compose): **95/95** abandoned claims reclaimed only after lease expiry (0 premature, 95/95 `claim_token`s rotated); Kafka held **201 physical records → 200 business effects**, 0 dead letters. The verifier honestly flags the duplicate copy (`Duplicates: 1`, FAIL) while the harness verdict is PASS — the claim is at-least-once delivery + inbox deduplication, never zero copies.
 
-- **Hard kill during live claims:** worker A had claimed 100 rows; at the kill trigger `publishedBeforeKill = 5` and `abandonedClaimedAtKill = 95`, all 95 still `CLAIMED` by A with unexpired leases (`minLeaseRemainingAtKillMillis = 3514`). After `destroyForcibly()` A was not alive and exited non-zero (`workerAExitCode = 1` on Windows `TerminateProcess`; `137` on Linux SIGKILL). Because no JVM shutdown hook ran, A's `worker_heartbeats` row stayed `RUNNING` with an unchanged `last_seen_at` (`workerAHeartbeatFrozenAfterKill = true`), and worker B ran in a separate JVM with a different `instance_id`.
-- **Lease-gated recovery:** worker B reclaimed **95/95** abandoned rows only after lease expiry (`abandonedReclaimedByWorkerB = 95`), rotated **95/95** `claim_token`s (read from append-only `event_history` `details->>'claimToken'`, since `markPublished` nulls `outbox_events.claim_token`), with **0 premature reclaims** (`prematureReclaimCount = 0`, 100 ms transaction-timestamp tolerance) and **0** reclaims of the 5 already-`PUBLISHED` rows. Kill → first reclaim observed was `7070` ms and kill → all 200 `PUBLISHED` was `12316` ms. Both latencies are dominated by remaining lease time plus fresh child JVM startup/Flyway validation, not a hot-standby bound. Outbox ended `200 PUBLISHED / 0 PENDING / 0 CLAIMED` with `200` `EVENT_PUBLISHED` history rows.
-- **Real at-least-once duplicate absorbed by the inbox:** consumer log shows worker A had already delivered **6** Kafka records before dying while only 5 were marked `PUBLISHED` — one event died inside the publish-to-`markPublished` window. Worker B legitimately republished that event after lease reclaim, so Kafka physically held **201 records for 200 distinct event IDs** (`extraPhysicalKafkaCopies = 1`). The consumer consumed and offset-committed all **201** records and still produced **200** `consumer_inbox` rows (all processed), **200** `consumer_processed_events` business-effect rows, **0** dead letters, and 3/3 partitions caught up.
-- **Honest verifier cross-check:** Phase 1 `ReliabilityVerifier` on the same correlation ID reported `Expected: 200`, `Missing: 0`, `Duplicates: 1`, `RELIABLE: false`, exit code `1` (`verifierRawVerdict = FAIL`) because two physical Kafka records exist for one event. The harness report verdict is still `PASS` because its claim is **at-least-once delivery + transactional inbox deduplication**, never zero physical Kafka copies. (`extraPhysicalKafkaCopies` can be `0` on runs where the kill lands outside that window.)
-
-Exit codes: `0` PASS, `1` FAIL, `2` invalid arguments/missing infra config (CLI options and cross-field ranges are checked before `--help`; plain `--help` exits `0` without touching infra). `--cleanup` defaults to `false` and removes only this run's rows, consumer group offsets and auto-created topic. All recovery times above are local wall-clock measurements, not formal stability proofs. See [docs/RELIABILITY_EVIDENCE.md](docs/RELIABILITY_EVIDENCE.md#real-worker-crash-and-recovery-experiment).
+Exit codes `0/1/2` = PASS/FAIL/invalid; `--cleanup` removes only this run's rows, offsets and topic. Recovery times are local measurements, not stability proofs. Full narrative: [docs/RELIABILITY_EVIDENCE.md#real-worker-crash-and-recovery-experiment](docs/RELIABILITY_EVIDENCE.md#real-worker-crash-and-recovery-experiment).
 
 ### Build and test
 
@@ -479,14 +468,14 @@ LYAPUNOV/
 
 ## Known Limitations
 
-- **Local/demo-only deployment:** the default Compose stack binds all host ports to `127.0.0.1` with a documented demo token and development database password, and Kafka uses plaintext listeners. The Reliability REST API fails closed when no tokens are configured. Replicated durable infrastructure, TLS/SASL, secret management, backups/restore, network policies and health-based rolling deployments are documented as a reference in [docs/PRODUCTION_DEPLOYMENT.md](docs/PRODUCTION_DEPLOYMENT.md); see [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md#localdemo-only-deployment-boundary) and [docs/REST_API.md](docs/REST_API.md#authentication-and-authorization).
-- `POST /api/v1/events` writes only to LYAPUNOV's PostgreSQL database in its own transaction; it cannot atomically include a write to a separate business database. See [docs/INTEGRATING_YOUR_APPLICATION.md](docs/INTEGRATING_YOUR_APPLICATION.md) for the single-transaction integration pattern, its limits, and required idempotency patterns for external side effects (HTTP, email, payments).
-- Kafka and PostgreSQL run as single-node containers; this is not a production HA deployment.
-- `ExperimentRunner` is an in-memory simulation and the live verifier checks an observable snapshot. Real faults are injected by `ReliabilityEvidenceCli` / `lyapunov chaos`, not by those two tools.
-- The live verifier is retention-aware over Kafka's currently retained history (`Verification scope : Retained Kafka history only`), not over deleted log prefixes or a reset Kafka volume. It infers retention boundaries from record timestamps and `aggregateType:aggregateId` key hashing (the default `DefaultPartitioner` murmur2 rule); if a custom `partitioner.class` or mid-window partition-count change altered historical partition placement, or if a boundary is untrustworthy (fully expired empty partition with `beginOffset > 0`, invalid/future timestamps, `cleanup.policy` containing `compact`), it returns `INCONCLUSIVE` rather than guessing. Whole-table mode on a shared database still flags events published to other per-run topics as `Missing`; scope isolated runs with `LYAPUNOV_VERIFIER_CORRELATION_ID` or `--since`. See [docs/RELIABILITY_EVIDENCE.md](docs/RELIABILITY_EVIDENCE.md#retention-aware-live-verification).
-- `InboxLoadBenchmark` measures database inbox operations only, not end-to-end pipeline throughput. Real-process evidence is measured separately by `ReliabilityEvidenceCli`.
-- Outbox claim leases are fixed at claim time and are **not renewed** while a claimed batch publishes (worker heartbeats run on a separate timer and do not extend leases). If a live worker publishes a batch more slowly than `LYAPUNOV_WORKER_LEASE_SECONDS`, later `markPublished` calls fail their lease/claim-token fence (`staleClaimCount` increments) and other workers can reclaim and republish those rows after expiry — at-least-once duplicates that consumer inbox deduplication absorbs, not a duplicate-free Kafka log. Also, a hard-killed worker (`SIGKILL` / `Process.destroyForcibly()`) never runs its shutdown hook, so its `worker_heartbeats` row stays `RUNNING` with a stale `last_seen_at`; health checks use heartbeat age (`LYAPUNOV_HEARTBEAT_STALE_SECONDS`, default 60), while outbox recovery itself depends solely on `outbox_events.lease_expires_at`.
-- Consumer dead-letter inspection, replay and skip are available through the authenticated REST API (`dlq:operator`) and the unified `lyapunov consumer-dead-letters` CLI; `ConsumerDeadLetterCli` remains a standalone local tool. See [docs/DEAD_LETTER_OPERATIONS.md](docs/DEAD_LETTER_OPERATIONS.md).
-- `lyapunov dupcheck` checks only the state visible to one read-only `SELECT`, supports localhost brokers only, and injects a real duplicate Kafka record. A consumer that commits offsets before completing its work can yield a false `PASS`; see [docs/DUPCHECK.md](docs/DUPCHECK.md#limits).
-- Chaos faults are bounded operational tests for local/staging environments. Do not arm `WORKER_CRASH` or `CONSUMER_STALL` against production services.
-- The project version is defined once in `pom.xml` and mirrored in `frontend/package.json`; tagged releases are handled by [.github/workflows/release.yml](.github/workflows/release.yml).
+- **Local/demo only:** loopback-bound ports, demo token/password, plaintext Kafka; the API fails closed with no tokens configured. Hardened reference: [PRODUCTION_DEPLOYMENT](docs/PRODUCTION_DEPLOYMENT.md), [INFRASTRUCTURE](docs/INFRASTRUCTURE.md#localdemo-only-deployment-boundary), [REST_API auth](docs/REST_API.md#authentication-and-authorization).
+- **Own-database only:** `POST /api/v1/events` is one PostgreSQL transaction in LYAPUNOV's DB — it cannot atomically write a separate business DB. See [INTEGRATING_YOUR_APPLICATION](docs/INTEGRATING_YOUR_APPLICATION.md) for the pattern and external-side-effect idempotency.
+- **Single-node infra:** PostgreSQL and Kafka run as single containers — not production HA.
+- **Simulation ≠ infrastructure:** `ExperimentRunner` is in-memory and the live verifier is a snapshot; real faults come from the evidence harnesses / `lyapunov chaos`.
+- **Retention-scoped verification:** the verifier checks retained Kafka history only and returns `INCONCLUSIVE` on untrustworthy boundaries (compaction, expired-empty partitions, custom partitioners). Scope runs by correlation ID or `--since`. Details: [RELIABILITY_EVIDENCE](docs/RELIABILITY_EVIDENCE.md#retention-aware-live-verification).
+- **Benchmark scope:** `InboxLoadBenchmark` measures DB inbox operations only; end-to-end evidence is `ReliabilityEvidenceCli`.
+- **Fixed leases:** claim leases are not renewed mid-batch — a slow worker hits the claim-token fence and rows are reclaimed/republished after expiry (duplicates absorbed by the inbox). Hard-killed workers leave stale heartbeats; recovery keys off `lease_expires_at`.
+- **DLQ operations:** authenticated API (`dlq:operator`) + unified CLI; standalone `ConsumerDeadLetterCli` remains. See [DEAD_LETTER_OPERATIONS](docs/DEAD_LETTER_OPERATIONS.md).
+- **`dupcheck` limits:** one read-only snapshot, localhost brokers only, injects a real duplicate; early-offset-commit consumers can false-PASS. See [DUPCHECK limits](docs/DUPCHECK.md#limits).
+- **Chaos safety:** bounded local/staging tests only — do not arm `WORKER_CRASH`/`CONSUMER_STALL` in production.
+- **Version:** defined once in `pom.xml`, mirrored in `frontend/package.json`; releases via [release.yml](.github/workflows/release.yml).
