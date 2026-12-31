@@ -1,0 +1,51 @@
+name: Publish container image
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    name: Build and publish GHCR image
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Resolve image version
+        shell: bash
+        run: |
+          POM_VERSION=$(grep -oPm1 '(?<=<version>)[^<]+' pom.xml)
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG_VERSION="$POM_VERSION"
+          else
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            test "$TAG_VERSION" = "$POM_VERSION"
+          fi
+          echo "POM_VERSION=$POM_VERSION" >> "$GITHUB_ENV"
+          echo "TAG_VERSION=$TAG_VERSION" >> "$GITHUB_ENV"
+          IMAGE="ghcr.io/$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Log in to GHCR
+        shell: bash
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build and publish image
+        shell: bash
+        run: |
+          TAGS=(-t "${IMAGE}:${TAG_VERSION}")
+          case "$TAG_VERSION" in
+            *-*) ;;
+            *) TAGS+=(-t "${IMAGE}:latest") ;;
+          esac
+          docker buildx build --push "${TAGS[@]}" .

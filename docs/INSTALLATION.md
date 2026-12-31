@@ -146,6 +146,37 @@ $env:JAVA_OPTS = "-Xmx1g"
 
 ---
 
+## 4. Container image (GHCR) and Homebrew
+
+### Container image
+
+Every `v*` tag publishes `ghcr.io/bagichethan-decode/lyapunov:<version>` (plus `:latest` for non-prerelease tags) via [.github/workflows/docker.yml](../.github/workflows/docker.yml); you can also trigger that workflow manually from the Actions tab (`workflow_dispatch` publishes the `pom.xml` version). The image defaults to the Reliability API with the bundled workbench UI; set `JAVA_MAIN_CLASS` to run a component instead (for example `com.lyapunov.cli.OutboxRelayWorkerCli`). A single container still needs a reachable PostgreSQL and Kafka — for the instant local stack, use `lyapunov demo` or the Compose file in this repository.
+
+```bash
+docker run --rm -p 127.0.0.1:8081:8081 \
+  -e LYAPUNOV_JDBC_URL=jdbc:postgresql://host.docker.internal:5432/lyapunov \
+  -e LYAPUNOV_DB_USER=lyapunov \
+  -e LYAPUNOV_DB_PASSWORD=password \
+  -e KAFKA_BOOTSTRAP_SERVERS=host.docker.internal:9092 \
+  -e LYAPUNOV_API_TOKENS='demo-token:demo:events:read,events:write,workers:read,chaos:control,dlq:operator,metrics:read' \
+  -e LYAPUNOV_API_HOST=0.0.0.0 \
+  ghcr.io/bagichethan-decode/lyapunov:<version>
+```
+
+### Homebrew
+
+A formula mirroring the GitHub release tarball lives at `packaging/homebrew/lyapunov.rb`. To publish it, copy that file into a `homebrew-tap` repository for the `bagichethan-decode` GitHub account (for example `bagichethan-decode/homebrew-tap`, `Formula/lyapunov.rb`), update its `url`/`sha256` per release, then:
+
+```bash
+brew tap bagichethan-decode/tap
+brew install lyapunov
+lyapunov --version
+```
+
+The formula depends on OpenJDK 21 from Homebrew and invokes the shaded jar from the release tarball.
+
+---
+
 ## Configuration
 
 The CLI talks to the Reliability API unless a command uses the database directly.

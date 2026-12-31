@@ -71,7 +71,7 @@ Smoke test the distribution launcher:
 2. Confirm `./mvnw -B -ntp clean verify` passes on a clean checkout.
 3. Confirm the real-process and reliability evidence reports (`real-process-failure-recovery.json`, `publish-window-dedup.json`, `consumer-inbox-dedup.json` and `worker-crash-recovery.json`, all asserted in CI's `real-process-evidence` job) have verdict `PASS` for that commit.
 4. Tag the commit with the new version: `git tag -a vX.Y.Z -m "LYAPUNOV vX.Y.Z"` (replacing `X.Y.Z` with the release version from `pom.xml`, which must match `frontend/package.json`) and push the tag. The release workflow fails if the tag version does not match `pom.xml`.
-5. `.github/workflows/release.yml` builds the artifacts and attaches the shaded jar, zip and tar.gz to the GitHub release.
+5. `.github/workflows/release.yml` builds the artifacts and attaches the shaded jar, zip and tar.gz to the GitHub release. In parallel, `.github/workflows/docker.yml` publishes the GHCR container image `ghcr.io/bagichethan-decode/lyapunov:<version>` (plus `:latest` for non-prerelease tags); it can also be run manually from the Actions tab to publish the `pom.xml` version without a new tag. Update `packaging/homebrew/lyapunov.rb` (`url`/`sha256`) from the published tarball asset when publishing to a Homebrew tap.
 6. Publish the release notes from `CHANGELOG.md`.
 7. Confirm the GitHub release contains exactly the three assets for the new version (`lyapunov-<version>-all.jar`, `lyapunov-<version>-bin.zip`, `lyapunov-<version>-bin.tar.gz`) and no assets from earlier versions; delete any stale asset if a previous run left one behind.
 

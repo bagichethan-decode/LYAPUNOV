@@ -21,6 +21,8 @@ COPY --from=builder --chown=10001:10001 /app/dependency/ /app/dependency/
 
 USER 10001:10001
 
-ENV JAVA_MAIN_CLASS=""
+# Default to the Reliability API (with the bundled workbench UI). Components
+# such as the relay worker, inbox consumer and CLIs override JAVA_MAIN_CLASS.
+ENV JAVA_MAIN_CLASS="com.lyapunov.api.ReliabilityApiServer"
 
-ENTRYPOINT ["sh", "-c", "if [ -z \"$JAVA_MAIN_CLASS\" ]; then echo 'ERROR: Set JAVA_MAIN_CLASS to a valid LYAPUNOV CLI class'; exit 2; fi; exec java ${JAVA_OPTS:-} -cp '/app/app.jar:/app/dependency/*' \"$JAVA_MAIN_CLASS\" \"$@\"", "--"]
+ENTRYPOINT ["sh", "-c", "exec java ${JAVA_OPTS:-} -cp '/app/app.jar:/app/dependency/*' \"${JAVA_MAIN_CLASS:-com.lyapunov.api.ReliabilityApiServer}\" \"$@\"", "--"]
