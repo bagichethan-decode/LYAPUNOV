@@ -11,6 +11,41 @@ A Java 21 / PostgreSQL / Apache Kafka reliability engineering and demonstration 
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker)
 ![Maven](https://img.shields.io/badge/Maven-Build-C71A36?logo=apachemaven)
 
+## Quickstart
+
+```bash
+# Run the interactive crash-test lab locally (PostgreSQL + Kafka + workbench in your browser)
+lyapunov demo
+
+# Or run headless reliability checks in CI/CD (stack already running, API token configured)
+lyapunov verify -f examples/lyapunov-suite.yaml
+```
+
+Package-manager installs:
+
+```bash
+brew install bagichethan-decode/tap/lyapunov   # Homebrew (macOS/Linux)
+docker run --rm -p 127.0.0.1:8081:8081 \
+  -e LYAPUNOV_API_HOST=0.0.0.0 \
+  -e LYAPUNOV_JDBC_URL=jdbc:postgresql://host.docker.internal:5432/lyapunov \
+  -e LYAPUNOV_DB_USER=lyapunov -e LYAPUNOV_DB_PASSWORD=password \
+  -e KAFKA_BOOTSTRAP_SERVERS=host.docker.internal:9092 \
+  ghcr.io/bagichethan-decode/lyapunov:latest
+```
+
+Real output from a local run (31 Dec 2026) — playground startup, the publish-window worker-kill preset recovering via lease expiry, and a headless suite check:
+
+```text
+$ lyapunov demo --no-open
+Starting LYAPUNOV playground with: docker compose -f .../docker-compose.yml up -d postgres kafka reliability-api worker consumer
+LYAPUNOV playground ready: http://127.0.0.1:8081/
+
+Preset: worker kill after publish: verdict=PASS failed=[] enqueued=3 published=3 durationMs=31146
+$ lyapunov verify -f examples/lyapunov-suite.yaml
+... "verdict" : "PASS" ...
+verify: PASS
+```
+
 ---
 
 ## Overview
