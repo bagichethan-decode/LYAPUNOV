@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest, formatJson, parseJsonPayload } from '../api';
 import { Badge, Empty, ErrorNotice, JsonBlock, SuccessNotice, timestamp } from '../components';
 import { CHAOS_FAULT_OPTIONS, CHAOS_PRESETS, presetDefinition } from '../chaosPresets';
 import type { ChaosPreset } from '../chaosPresets';
+import { parseSuiteYaml, serializeSuiteYaml, type ScenarioSuite } from '../suiteYaml';
 import type {
   ComposerEvent,
   Scenario,
@@ -51,6 +52,7 @@ export function ScenarioView({ session }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -92,19 +94,27 @@ export function ScenarioView({ session }: Props) {
     };
   }
 
-  function loadScenario(scenario: Scenario) {
-    setSelectedId(scenario.id);
-    setName(scenario.name);
-    setDescription(scenario.description);
-    setEventsText(formatJson(scenario.definition.events ?? []));
-    setFault(scenario.definition.faults?.[0]?.fault ?? '');
-    setFaultDuration(scenario.definition.faults?.[0]?.durationMillis ?? 300);
-    const assertions = scenario.definition.assertions ?? [];
+  function applyScenarioDefinition(
+    scenarioName: string,
+    scenarioDescription: string,
+    def: ScenarioDefinition
+  ) {
+    setName(scenarioName);
+    setDescription(scenarioDescription);
+    setEventsText(formatJson(def.events ?? []));
+    setFault(def.faults?.[0]?.fault ?? '');
+    setFaultDuration(def.faults?.[0]?.durationMillis ?? 300);
+    const assertions = def.assertions ?? [];
     setSelectedAssertions(assertions.filter((a) => !a.startsWith('max_recovery_ms:')));
     const budget = assertions.find((a) => a.startsWith('max_recovery_ms:'));
     setRecoveryBudgetMs(budget ? Number(budget.split(':')[1]) : 10000);
-    setWaitTimeoutMillis(scenario.definition.waitTimeoutMillis ?? 10000);
+    setWaitTimeoutMillis(def.waitTimeoutMillis ?? 10000);
     setReport(null);
+  }
+
+  function loadScenario(scenario: Scenario) {
+    setSelectedId(scenario.id);
+    applyScenarioDefinition(scenario.name, scenario.description, scenario.definition);
   }
 
   function applyPreset(preset: ChaosPreset) {
@@ -200,6 +210,50 @@ export function ScenarioView({ session }: Props) {
       setSelectedId('');
       setReport(null);
       await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }
+
+  function exportSuite() {
+    setError(null);
+    setSuccess(null);
+    try {
+      const def = definition();
+      const suite: ScenarioSuite = {
+        name: name.trim() || undefined,
+        description: description.trim() || undefined,
+        events: def.events,
+        faults: def.faults,
+        assertions: def.assertions,
+        waitTimeoutMillis: def.waitTimeoutMillis,
+      };
+      const blob = new Blob([serializeSuiteYaml(suite)], { type: 'text/yaml' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `${(suite.name ?? 'lyapunov-suite').replace(/[^A-Za-z0-9._-]+/g, '-')}.yaml`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      setSuccess(
+        `Exported suite "${suite.name ?? 'lyapunov-suite'}" as YAML. `
+        + 'Run it anywhere with: lyapunov verify -f <file>.yaml'
+      );
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }
+
+  async function importSuiteFile(file: File) {
+    setError(null);
+    setSuccess(null);
+    try {
+      const suite = parseSuiteYaml(await file.text());
+      setSelectedId('');
+      applyScenarioDefinition(suite.name ?? 'Imported suite', suite.description ?? '', suite);
+      setSuccess(
+        `Imported suite "${suite.name ?? file.name}" into the form. Adjust if needed, then Run or Save.`
+      );
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
@@ -362,10 +416,35 @@ export function ScenarioView({ session }: Props) {
                   Delete
                 </button>
               )}
+              <button className="btn" onClick={exportSuite} disabled={busy}>
+                Export YAML
+              </button>
+              <button
+                className="btn"
+                onClick={() => importInputRef.current?.click()}
+                disabled={busy}
+              >
+                Import YAML
+              </button>
+              <input
+                ref={importInputRef}
+                type="file"
+                accept=".yaml,.yml,.json,text/yaml,text/plain"
+                hidden
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) {
+                    void importSuiteFile(file);
+                  }
+                  e.target.value = '';
+                }}
+              />
             </div>
             <p className="muted small" style={{ marginBottom: 0 }}>
               Faults are bounded application-level hooks; assertions evaluate real outbox, inbox and DLQ state.
               Running a scenario with faults requires the chaos:control scope.
+              Export this form as a version-controllable suite YAML and run it in CI with
+              {' '}<span className="mono">lyapunov verify -f &lt;file&gt;.yaml</span>.
             </p>
           </div>
 

@@ -77,6 +77,26 @@ Supported faults are the existing chaos commands (`BROKER_OUTAGE`, `DATABASE_OUT
 
 The Scenario Runner also offers four one-click **chaos presets** (`frontend/src/chaosPresets.ts`) that load (or immediately run) a complete three-event order scenario with the standard assertions: **Broker Timeout** (`BROKER_OUTAGE`), **Duplicate Delivery** (`DUPLICATE_DELIVERY`), **Worker Kill in Publish Window** (`POST_PUBLISH_CRASH`, lease-gated recovery within the 60s observation cap), and **Consumer Stall** (`CONSUMER_STALL`). All faults remain application-level hooks — the broker and database stay running while the worker/consumer code path genuinely fails. There is intentionally no poison-pill preset yet: the sample consumer work never fails on payload content, so a DLQ preset would need a dedicated failing-work hook rather than a payload trick.
 
+## Shareable suites (YAML)
+
+A scenario can be committed to git as a `lyapunov-suite.yaml` file and run anywhere — from CI or locally — with the unified CLI:
+
+```bash
+java -jar "$(ls target/*-all.jar)" --api-token "$LYAPUNOV_API_TOKEN" verify -f examples/lyapunov-suite.yaml
+```
+
+Exit codes: `0` verdict `PASS`, `1` verdict `FAIL` or an API/transport failure, `2` missing/invalid suite file (validated locally before any API call). The suite format is the scenario definition above in YAML (`name`, `description`, `events`, optional `faults` with at most one fault, `assertions`, `waitTimeoutMillis`); see [examples/lyapunov-suite.yaml](../examples/lyapunov-suite.yaml) for a runnable broker-timeout suite. A minimal GitHub Actions shape:
+
+```yaml
+- run: docker compose up -d postgres kafka reliability-api worker consumer
+- run: ./mvnw -q -DskipTests package
+- run: java -jar "$(ls target/*-all.jar)" verify -f examples/lyapunov-suite.yaml
+  env:
+    LYAPUNOV_API_TOKEN: ${{ secrets.LYAPUNOV_API_TOKEN }}
+```
+
+The Scenario Runner's **Export YAML** button downloads the current form in this format, and **Import YAML** loads a suite file back into the form (the browser parser handles the documented subset plus JSON; richer YAML such as anchors or block-scalar payloads is parsed by the Java CLI, which uses a full YAML parser).
+
 ## Frontend development
 
 Built static assets are committed under `src/main/resources/workbench/` so Java-only Maven and Docker builds include the UI. To change the UI:

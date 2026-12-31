@@ -1,0 +1,29 @@
+# Shareable LYAPUNOV scenario suite.
+# Run it with: lyapunov verify -f examples/lyapunov-suite.yaml
+# (the API token needs the chaos:control scope because a fault is armed)
+name: broker-timeout-smoke
+description: Publisher fails before send for 3s, then the relay recovers; every event still produces exactly one business effect.
+events:
+  - aggregateType: ORDER
+    aggregateId: suite-broker-order
+    eventType: ORDER_CREATED
+    payload: {"orderId": "suite-broker-order", "amount": 1250, "currency": "INR"}
+  - aggregateType: ORDER
+    aggregateId: suite-broker-order
+    eventType: ORDER_PAID
+    payload: {"orderId": "suite-broker-order", "amount": 1250, "currency": "INR"}
+  - aggregateType: ORDER
+    aggregateId: suite-broker-order
+    eventType: ORDER_SHIPPED
+    payload: {"orderId": "suite-broker-order", "carrier": "demo"}
+faults:
+  - fault: BROKER_OUTAGE
+    durationMillis: 3000
+assertions:
+  - all_events_published
+  - no_missing_events
+  - no_duplicate_database_effects
+  - no_dead_letters
+  - aggregate_sequence_preserved
+  - max_recovery_ms:20000
+waitTimeoutMillis: 20000

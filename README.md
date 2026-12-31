@@ -361,6 +361,7 @@ lyapunov consumer-dead-letters skip 42 --reason "invalid payload"
 lyapunov chaos status
 lyapunov chaos arm BROKER_OUTAGE 5000 --by local-operator
 lyapunov chaos clear
+lyapunov verify -f lyapunov-suite.yaml
 lyapunov dupcheck --topic lyapunov.events --partition 0 --offset 12 --group lyapunov-consumer --jdbc-url ... --db-user ... --query "SELECT ..."
 ```
 

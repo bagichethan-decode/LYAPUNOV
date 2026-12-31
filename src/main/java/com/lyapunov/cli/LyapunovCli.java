@@ -2,6 +2,7 @@ package com.lyapunov.cli;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
@@ -10,6 +11,7 @@ import picocli.CommandLine.Parameters;
 import picocli.CommandLine.ParentCommand;
 import picocli.CommandLine.Spec;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -32,6 +34,7 @@ import java.util.concurrent.Callable;
     subcommands = {
         LyapunovCli.StatusCommand.class,
         LyapunovCli.DemoCommand.class,
+        LyapunovCli.VerifyCommand.class,
         LyapunovCli.WorkersCommand.class,
         LyapunovCli.EventsCommand.class,
         LyapunovCli.ChaosCommand.class,
@@ -290,6 +293,66 @@ public final class LyapunovCli implements Runnable {
                 command = List.of("xdg-open", url);
             }
             new ProcessBuilder(command).start();
+        }
+    }
+
+    @Command(
+        name = "verify",
+        mixinStandardHelpOptions = true,
+        description = "Run a shareable lyapunov-suite.yaml scenario suite against the API; exits non-zero unless the verdict is PASS."
+    )
+    static final class VerifyCommand implements Callable<Integer> {
+
+        @ParentCommand
+        private LyapunovCli parent;
+
+        @Option(
+            names = {"-f", "--file"},
+            required = true,
+            description = "Path to a lyapunov-suite.yaml file."
+        )
+        private String file;
+
+        @Option(
+            names = "--name",
+            description = "Scenario name override (default: the suite name)."
+        )
+        private String name;
+
+        @Override
+        public Integer call() throws Exception {
+            Path path = Path.of(file);
+            if (!Files.isRegularFile(path)) {
+                System.err.println("verify: suite file not found: " + file);
+                return 2;
+            }
+            SuiteYaml.ParsedSuite suite;
+            try {
+                suite = SuiteYaml.parse(path);
+            } catch (SuiteYaml.SuiteValidationException invalid) {
+                System.err.println("verify: invalid suite: " + invalid.getMessage());
+                return 2;
+            } catch (IOException unreadable) {
+                System.err.println(
+                    "verify: could not read suite file: " + unreadable.getMessage());
+                return 2;
+            }
+
+            ObjectNode body = JSON.createObjectNode();
+            body.put("name", name == null || name.isBlank() ? suite.name() : name.trim());
+            body.set("definition", suite.definition());
+            JsonNode report;
+            try {
+                report = parent.client().post(
+                    "/api/v1/workbench/scenarios/run", JSON.writeValueAsString(body));
+            } catch (Exception failure) {
+                System.err.println("verify: scenario run failed: " + failure.getMessage());
+                return 1;
+            }
+            print(report);
+            String verdict = report.path("verdict").asText("");
+            System.out.println("verify: " + verdict);
+            return "PASS".equals(verdict) ? 0 : 1;
         }
     }
 
