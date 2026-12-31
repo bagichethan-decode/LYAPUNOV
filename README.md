@@ -131,6 +131,23 @@ The first build compiles the application inside Docker and may take a few minute
 
 > **Local demo only:** PostgreSQL and Kafka host ports are bound to `127.0.0.1`, use a default development password and plaintext Kafka listeners. Beyond local development, supply secrets and configure TLS/SASL in an environment-specific deployment; do not expose this stack directly.
 
+### One-command playground
+
+From a source checkout (Docker must be running), build the shaded jar and run `lyapunov demo` (alias `lyapunov up`). It starts the playground services (`postgres`, `kafka`, `reliability-api`, `worker`, `consumer`), waits for the API health endpoint, and opens the workbench in your browser:
+
+```bash
+./mvnw -q -DskipTests package
+java -jar "$(ls target/*-all.jar)" demo
+```
+
+```powershell
+.\mvnw.cmd -q -DskipTests package
+$jar = (Get-Item target\*-all.jar).FullName
+java -jar $jar demo
+```
+
+Useful flags: `--no-open` (headless/CI: print the URL without opening a browser), `--skip-up` (stack already running; only wait and open), `--compose-file <path>`, and `--timeout-seconds <n>`. Stop the playground with `docker compose down`. The manual `docker compose up --build -d` flow above remains supported.
+
 ### Check health
 
 ```bash
@@ -332,6 +349,7 @@ java -jar $jar --help
 Commands:
 
 ```text
+lyapunov demo
 lyapunov status
 lyapunov workers list
 lyapunov events create --aggregate-type ... --aggregate-id ... --event-type ... --payload ...

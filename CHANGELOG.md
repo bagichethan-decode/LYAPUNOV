@@ -4,6 +4,10 @@ All notable changes to LYAPUNOV are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+### Added
+
+- **`lyapunov demo` (alias `up`) one-command playground**: starts the local Compose playground services (PostgreSQL, Kafka, reliability API, relay worker, inbox consumer), waits for the API `/health` endpoint, and opens the workbench in a browser. `--no-open`, `--skip-up`, `--compose-file` and `--timeout-seconds` support headless/CI use and already-running stacks.
+
 ## [0.4.0] - 2026-12-31
 
 ### Added

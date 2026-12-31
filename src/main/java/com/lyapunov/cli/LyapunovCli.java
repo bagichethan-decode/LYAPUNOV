@@ -16,7 +16,12 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.Callable;
 
 @Command(
@@ -26,6 +31,7 @@ import java.util.concurrent.Callable;
     description = "Distributed event reliability command-line interface.",
     subcommands = {
         LyapunovCli.StatusCommand.class,
+        LyapunovCli.DemoCommand.class,
         LyapunovCli.WorkersCommand.class,
         LyapunovCli.EventsCommand.class,
         LyapunovCli.ChaosCommand.class,
@@ -93,6 +99,197 @@ public final class LyapunovCli implements Runnable {
                 .writeValueAsString(response));
 
             return "UP".equals(response.path("status").asText()) ? 0 : 1;
+        }
+    }
+
+    @Command(
+        name = "demo",
+        aliases = {"up"},
+        mixinStandardHelpOptions = true,
+        description = "Start the local playground stack (PostgreSQL, Kafka, API, worker, consumer), wait for health, and open the workbench."
+    )
+    static final class DemoCommand implements Callable<Integer> {
+
+        private static final List<String> PLAYGROUND_SERVICES = List.of(
+            "postgres", "kafka", "reliability-api", "worker", "consumer"
+        );
+
+        interface ProcessRunner {
+            int run(List<String> command) throws Exception;
+        }
+
+        interface BrowserOpener {
+            void open(String url) throws Exception;
+        }
+
+        static volatile ProcessRunner processRunner = DemoCommand::runProcessInherit;
+        static volatile BrowserOpener browserOpener = DemoCommand::openBrowserSystem;
+
+        @ParentCommand
+        private LyapunovCli parent;
+
+        @Option(
+            names = "--compose-file",
+            description = "Path to docker-compose.yml (default: discover from the current directory upward)."
+        )
+        private String composeFile;
+
+        @Option(
+            names = "--no-open",
+            description = "Do not open a browser after startup."
+        )
+        private boolean noOpen;
+
+        @Option(
+            names = "--skip-up",
+            description = "Skip 'docker compose up'; only wait for health and open the workbench."
+        )
+        private boolean skipUp;
+
+        @Option(
+            names = "--timeout-seconds",
+            description = "Seconds to wait for the API health endpoint (default: ${DEFAULT-VALUE})."
+        )
+        private int timeoutSeconds = 180;
+
+        @Override
+        public Integer call() throws Exception {
+            if (timeoutSeconds <= 0) {
+                System.err.println("demo: --timeout-seconds must be positive");
+                return 2;
+            }
+            String baseUrl = parent.apiUrl == null ? "" : parent.apiUrl.trim();
+            while (baseUrl.endsWith("/")) {
+                baseUrl = baseUrl.substring(0, baseUrl.length() - 1);
+            }
+            if (baseUrl.isBlank()) {
+                System.err.println("demo: API URL must not be blank");
+                return 2;
+            }
+
+            Path resolvedCompose = null;
+            if (!skipUp) {
+                resolvedCompose = resolveComposeFile(composeFile);
+                if (resolvedCompose == null) {
+                    System.err.println(composeFile == null
+                        ? "demo: no docker-compose.yml found from the current directory upward; "
+                            + "pass --compose-file or run from a LYAPUNOV checkout."
+                        : "demo: compose file not found: " + composeFile);
+                    return 1;
+                }
+                List<String> command = new ArrayList<>(List.of(
+                    "docker", "compose", "-f", resolvedCompose.toString(), "up", "-d"
+                ));
+                command.addAll(PLAYGROUND_SERVICES);
+                System.out.println("Starting LYAPUNOV playground with: "
+                    + String.join(" ", command));
+                int exitCode;
+                try {
+                    exitCode = processRunner.run(command);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    System.err.println("demo: interrupted while running docker compose");
+                    return 1;
+                } catch (Exception failure) {
+                    System.err.println("demo: could not run docker compose "
+                        + "(is Docker installed and running?): " + failure.getMessage());
+                    return 1;
+                }
+                if (exitCode != 0) {
+                    System.err.println("demo: docker compose up failed with exit code " + exitCode);
+                    return 1;
+                }
+            }
+
+            if (!waitForHealth(baseUrl)) {
+                System.err.println("demo: Timed out after " + timeoutSeconds
+                    + "s waiting for " + baseUrl + "/health");
+                return 1;
+            }
+
+            String workbenchUrl = baseUrl + "/";
+            System.out.println("LYAPUNOV playground ready: " + workbenchUrl);
+            System.out.println("Click 'Local demo' in the workbench (or use your API token), "
+                + "then create an event to watch it flow.");
+            if (resolvedCompose != null) {
+                System.out.println("Stop the playground with: docker compose -f "
+                    + resolvedCompose + " down");
+            }
+            if (!noOpen) {
+                try {
+                    browserOpener.open(workbenchUrl);
+                } catch (Exception failure) {
+                    System.out.println("Could not open a browser automatically; open "
+                        + workbenchUrl + " manually.");
+                }
+            }
+            return 0;
+        }
+
+        private boolean waitForHealth(String baseUrl) throws Exception {
+            HttpClient http = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(2))
+                .build();
+            long deadline = System.nanoTime()
+                + Duration.ofSeconds(timeoutSeconds).toNanos();
+            while (true) {
+                try {
+                    HttpResponse<String> response = http.send(
+                        HttpRequest.newBuilder()
+                            .uri(URI.create(baseUrl + "/health"))
+                            .timeout(Duration.ofSeconds(5))
+                            .GET()
+                            .build(),
+                        HttpResponse.BodyHandlers.ofString()
+                    );
+                    if (response.statusCode() == 200) {
+                        return true;
+                    }
+                } catch (Exception notReady) {
+                    // API still starting; keep polling until the deadline.
+                }
+                long remainingNanos = deadline - System.nanoTime();
+                if (remainingNanos <= 0) {
+                    return false;
+                }
+                Thread.sleep(Math.min(
+                    1000L, Math.max(1L, remainingNanos / 1_000_000L)));
+            }
+        }
+
+        static Path resolveComposeFile(String explicit) {
+            if (explicit != null && !explicit.isBlank()) {
+                Path path = Path.of(explicit);
+                return Files.isRegularFile(path) ? path.toAbsolutePath() : null;
+            }
+            Path dir = Path.of("").toAbsolutePath();
+            while (dir != null) {
+                for (String name : List.of("docker-compose.yml", "docker-compose.yaml")) {
+                    Path candidate = dir.resolve(name);
+                    if (Files.isRegularFile(candidate)) {
+                        return candidate;
+                    }
+                }
+                dir = dir.getParent();
+            }
+            return null;
+        }
+
+        private static int runProcessInherit(List<String> command) throws Exception {
+            return new ProcessBuilder(command).inheritIO().start().waitFor();
+        }
+
+        private static void openBrowserSystem(String url) throws Exception {
+            String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+            List<String> command;
+            if (os.contains("win")) {
+                command = List.of("rundll32", "url.dll,FileProtocolHandler", url);
+            } else if (os.contains("mac")) {
+                command = List.of("open", url);
+            } else {
+                command = List.of("xdg-open", url);
+            }
+            new ProcessBuilder(command).start();
         }
     }
 
