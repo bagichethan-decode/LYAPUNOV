@@ -1,4 +1,6 @@
-LYAPUNOV Development history
+# LYAPUNOV Development history
+
+Original build history (October). Later evidence phases are summarized at the end of this file and documented in [RELIABILITY_EVIDENCE.md](RELIABILITY_EVIDENCE.md).
 
 05–08 Oct
 Phase 1
@@ -41,9 +43,7 @@ Validation and unexpected-event detection
 - Added five unit tests for the detector.
 - Achieved 83 passing tests, zero failures, and pushed commit 8390c34 to GitHub.
 
-### Experiment Report Path Validation — Rough Work
+## Later evidence work (December 2026)
 
-**Objective:** Improve the reliability of the experiment comparison CLI by validating input report paths before processing.
-
-**Work
+The retention-aware `ReliabilityVerifier`, `ConsumerDeduplicationEvidenceCli` and `WorkerCrashRecoveryEvidenceCli` evidence phases are documented in [RELIABILITY_EVIDENCE.md](RELIABILITY_EVIDENCE.md) and [CHANGELOG.md](../CHANGELOG.md). Their phase numbering there is separate from the original October build phases above.
 

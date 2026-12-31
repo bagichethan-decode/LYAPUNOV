@@ -1,4 +1,4 @@
-# LYAPUNOV Developer Workbench (v0.3.1)
+# LYAPUNOV Developer Workbench
 
 The workbench is a "Postman for events" developer UI served directly by the authenticated Reliability API on `http://127.0.0.1:8081/` in the local Compose stack. It is a **thin UI over the existing reliability engine** — it does not introduce a new backend runtime, broker, or database.
 

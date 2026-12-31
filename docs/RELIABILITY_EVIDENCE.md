@@ -157,7 +157,7 @@ $env:KAFKA_BOOTSTRAP_SERVERS = 'localhost:9092'
 ## Run the evidence harness
 
 ```bash
-java -cp target/lyapunov-0.3.1-all.jar \
+java -cp "$(ls target/*-all.jar)" \
   com.lyapunov.evidence.ReliabilityEvidenceCli \
   --report-dir reports/evidence
 ```
@@ -182,7 +182,7 @@ Exit codes: `0` means every step passed, `1` means a verification step failed, `
 ### Run the publish-window crash experiment
 
 ```bash
-java -cp target/lyapunov-0.3.1-all.jar \
+java -cp "$(ls target/*-all.jar)" \
   com.lyapunov.evidence.PublishWindowEvidenceCli \
   --report-dir reports/evidence
 ```
@@ -246,7 +246,7 @@ export LYAPUNOV_DB_USER='lyapunov'
 export LYAPUNOV_DB_PASSWORD='password'
 export KAFKA_BOOTSTRAP_SERVERS='localhost:9092'
 
-java -cp target/lyapunov-0.3.1-all.jar \
+java -cp "$(ls target/*-all.jar)" \
   com.lyapunov.evidence.ConsumerDeduplicationEvidenceCli \
   --report-dir reports/evidence \
   --report-name consumer-inbox-dedup \
@@ -373,7 +373,7 @@ How the consumer produces one effect from two physical Kafka records: `JdbcInbox
 
 ### Command and options
 
-Build the shaded jar (`./mvnw -DskipTests package`) if you want to run against `target/lyapunov-0.3.1-all.jar` (child JVM classpath resolution defaults to `LYAPUNOV_CLASSPATH` if set, then Surefire's test classpath under Maven tests, then `java.class.path` / `target/classes` + shade jar):
+Build the shaded jar (`./mvnw -DskipTests package`) if you want to run against the shaded jar (`target/*-all.jar`) (child JVM classpath resolution defaults to `LYAPUNOV_CLASSPATH` if set, then Surefire's test classpath under Maven tests, then `java.class.path` / `target/classes` + shade jar):
 
 ```bash
 # On shared local Compose: pause the long-lived worker (claims all PENDING outbox rows regardless of topic)
@@ -385,7 +385,7 @@ export LYAPUNOV_DB_USER='lyapunov'
 export LYAPUNOV_DB_PASSWORD='password'
 export KAFKA_BOOTSTRAP_SERVERS='localhost:9092'
 
-java -cp target/lyapunov-0.3.1-all.jar \
+java -cp "$(ls target/*-all.jar)" \
   com.lyapunov.evidence.WorkerCrashRecoveryEvidenceCli \
   --events 200 \
   --min-published-before-kill 5 \
@@ -549,9 +549,10 @@ See [LOAD_TESTING_AND_FAILURE_INJECTION.md](LOAD_TESTING_AND_FAILURE_INJECTION.m
 Faults can also be injected manually into running Compose services. The command channel is PostgreSQL, so it reaches processes other than the CLI itself:
 
 ```bash
-java -cp target/lyapunov-0.3.1-all.jar com.lyapunov.chaos.ChaosCli status
-java -cp target/lyapunov-0.3.1-all.jar com.lyapunov.chaos.ChaosCli arm BROKER_OUTAGE 5000 --by operator
-java -cp target/lyapunov-0.3.1-all.jar com.lyapunov.chaos.ChaosCli clear
+JAR=$(ls target/*-all.jar)
+java -cp "$JAR" com.lyapunov.chaos.ChaosCli status
+java -cp "$JAR" com.lyapunov.chaos.ChaosCli arm BROKER_OUTAGE 5000 --by operator
+java -cp "$JAR" com.lyapunov.chaos.ChaosCli clear
 ```
 
 Or through the unified launcher:

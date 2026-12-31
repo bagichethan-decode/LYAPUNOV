@@ -137,7 +137,7 @@ repository).
 
 ## Verification checklist after mitigation
 
-1. `java -cp target/lyapunov-0.3.1-all.jar com.lyapunov.schema.SchemaMigrationCli validate`
+1. `java -cp target/*-all.jar com.lyapunov.schema.SchemaMigrationCli validate`
 2. Check `/api/v1/health/ready` returns 200.
 3. Confirm alert expression returns 0 in Prometheus.
 4. Record incident cause, action and any dead-letter resolutions in the change log.

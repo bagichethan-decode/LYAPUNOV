@@ -8,6 +8,7 @@ import { DeadLetterView } from './views/DeadLetterView';
 import { InspectorView } from './views/InspectorView';
 import { ObservabilityView } from './views/ObservabilityView';
 import { ScenarioView } from './views/ScenarioView';
+import packageJson from '../package.json';
 
 type Section =
   | 'dashboard'
@@ -101,7 +102,7 @@ export function App() {
           ))}
         </nav>
         <div className="sidebar-footer">
-          <div>v0.3.1 · Java 21 + PostgreSQL + Kafka</div>
+          <div>v{packageJson.version} · Java 21 + PostgreSQL + Kafka</div>
           <div style={{ marginTop: 4 }}>
             At-least-once delivery · inbox deduplication
           </div>

@@ -48,8 +48,14 @@ jobs:
       - name: Verify distributable artifacts
         shell: bash
         run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          POM_VERSION=$(grep -oPm1 '(?<=<version>)[^<]+' pom.xml)
+          test "$TAG_VERSION" = "$POM_VERSION"
           JAR=$(ls target/*-all.jar)
           test -s "$JAR"
+          test -s "target/lyapunov-${POM_VERSION}-all.jar"
+          test -s "target/lyapunov-${POM_VERSION}-bin.zip"
+          test -s "target/lyapunov-${POM_VERSION}-bin.tar.gz"
           unzip -l target/*-bin.zip | grep -E 'bin/lyapunov|lib/.*-all.jar'
           tar -tzf target/*-bin.tar.gz | grep -E 'bin/lyapunov|lib/.*-all.jar'
 

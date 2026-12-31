@@ -112,8 +112,8 @@ lyapunov-<version>/
 ### Linux, macOS and WSL
 
 ```bash
-tar -xzf lyapunov-0.3.1-bin.tar.gz
-cd lyapunov-0.3.1
+tar -xzf lyapunov-*-bin.tar.gz
+cd lyapunov-*/
 ./bin/lyapunov --version
 ```
 
@@ -127,8 +127,9 @@ lyapunov --version
 ### Windows (PowerShell)
 
 ```powershell
-Expand-Archive .\lyapunov-0.3.1-bin.zip -DestinationPath .
-cd .\lyapunov-0.3.1
+$archive = Get-ChildItem .\lyapunov-*-bin.zip | Select-Object -First 1
+Expand-Archive $archive.FullName -DestinationPath .
+cd (Get-ChildItem -Directory -Filter 'lyapunov-*' | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
 .\bin\lyapunov.cmd --version
 ```
 

@@ -54,9 +54,10 @@ $env:LYAPUNOV_JDBC_URL = "jdbc:postgresql://localhost:5432/lyapunov"
 $env:LYAPUNOV_DB_USER = "lyapunov"
 $env:LYAPUNOV_DB_PASSWORD = "password"
 $env:LYAPUNOV_DEPLOY_OPERATOR = "release-bot"
-java -cp target/lyapunov-0.3.1-all.jar com.lyapunov.schema.SchemaMigrationCli baseline
-java -cp target/lyapunov-0.3.1-all.jar com.lyapunov.schema.SchemaMigrationCli migrate
-java -cp target/lyapunov-0.3.1-all.jar com.lyapunov.schema.SchemaMigrationCli validate
+$jar = (Get-Item target\*-all.jar).FullName
+java -cp $jar com.lyapunov.schema.SchemaMigrationCli baseline
+java -cp $jar com.lyapunov.schema.SchemaMigrationCli migrate
+java -cp $jar com.lyapunov.schema.SchemaMigrationCli validate
 ```
 
 `baseline` records version `0` ("Pre-Flyway bootstrap schema") without dropping
@@ -65,9 +66,10 @@ data; `migrate` then applies V001–V013 idempotently and fills the audit histor
 ## Validation, drift and repair
 
 ```powershell
-java -cp target/lyapunov-0.3.1-all.jar com.lyapunov.schema.SchemaMigrationCli info
-java -cp target/lyapunov-0.3.1-all.jar com.lyapunov.schema.SchemaMigrationCli validate
-java -cp target/lyapunov-0.3.1-all.jar com.lyapunov.schema.SchemaMigrationCli repair
+$jar = (Get-Item target\*-all.jar).FullName
+java -cp $jar com.lyapunov.schema.SchemaMigrationCli info
+java -cp $jar com.lyapunov.schema.SchemaMigrationCli validate
+java -cp $jar com.lyapunov.schema.SchemaMigrationCli repair
 ```
 
 `validate` runs Flyway checksum validation plus `SchemaDriftChecker` (missing
@@ -83,7 +85,8 @@ destructive down scripts live in `src/main/resources/db/rollback/`
 
 ```powershell
 # Take and verify a backup first (docs/PRODUCTION_DEPLOYMENT.md).
-java -cp target/lyapunov-0.3.1-all.jar com.lyapunov.schema.SchemaMigrationCli rollback-to 009 --confirm-data-loss
+$jar = (Get-Item target\*-all.jar).FullName
+java -cp $jar com.lyapunov.schema.SchemaMigrationCli rollback-to 009 --confirm-data-loss
 ```
 
 Rollback removes `flyway_schema_history` rows above the target, compacts

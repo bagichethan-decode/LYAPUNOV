@@ -15,9 +15,10 @@
 The shaded jar keeps `com.lyapunov.cli.LyapunovCli` as its `Main-Class`. Every other entry point is run with `java -cp <all.jar> <fully-qualified-class>`, for example:
 
 ```bash
-java -cp target/lyapunov-0.3.1-all.jar com.lyapunov.cli.OutboxRelayWorkerCli
-java -cp target/lyapunov-0.3.1-all.jar com.lyapunov.cli.KafkaInboxConsumerCli
-java -cp target/lyapunov-0.3.1-all.jar com.lyapunov.evidence.ReliabilityEvidenceCli
+JAR=$(ls target/*-all.jar)
+java -cp "$JAR" com.lyapunov.cli.OutboxRelayWorkerCli
+java -cp "$JAR" com.lyapunov.cli.KafkaInboxConsumerCli
+java -cp "$JAR" com.lyapunov.evidence.ReliabilityEvidenceCli
 ```
 
 ## Build
@@ -39,19 +40,22 @@ Windows:
 Linux, macOS and WSL:
 
 ```bash
-test -f target/lyapunov-0.3.1-all.jar
-unzip -l target/lyapunov-0.3.1-bin.zip | grep -E 'bin/lyapunov|lib/.*-all.jar'
-tar -tzf target/lyapunov-0.3.1-bin.tar.gz | grep -E 'bin/lyapunov|lib/.*-all.jar'
+JAR=$(ls target/*-all.jar)
+test -s "$JAR"
+unzip -l target/*-bin.zip | grep -E 'bin/lyapunov|lib/.*-all.jar'
+tar -tzf target/*-bin.tar.gz | grep -E 'bin/lyapunov|lib/.*-all.jar'
 ```
 
 Windows PowerShell:
 
 ```powershell
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$zip = [System.IO.Compression.ZipFile]::OpenRead('target\lyapunov-0.3.1-bin.zip')
+$zipPath = Get-ChildItem target\*-bin.zip | Select-Object -First 1 -ExpandProperty FullName
+$zip = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
 $zip.Entries | Where-Object { $_.FullName -match 'bin/lyapunov|lib/.*-all.jar' } | Select-Object FullName
 $zip.Dispose()
-tar -tzf target\lyapunov-0.3.1-bin.tar.gz
+$tarPath = Get-ChildItem target\*-bin.tar.gz | Select-Object -First 1 -ExpandProperty FullName
+tar -tzf $tarPath
 ```
 
 Smoke test the distribution launcher:
@@ -66,9 +70,10 @@ Smoke test the distribution launcher:
 1. Update `CHANGELOG.md` with the final version and date.
 2. Confirm `./mvnw -B -ntp clean verify` passes on a clean checkout.
 3. Confirm the real-process and reliability evidence reports (`real-process-failure-recovery.json`, `publish-window-dedup.json`, `consumer-inbox-dedup.json` and `worker-crash-recovery.json`, all asserted in CI's `real-process-evidence` job) have verdict `PASS` for that commit.
-4. Tag the commit with the new version: `git tag -a vX.Y.Z -m "LYAPUNOV vX.Y.Z"` (replacing `X.Y.Z` with the release version from `pom.xml`) and push the tag.
+4. Tag the commit with the new version: `git tag -a vX.Y.Z -m "LYAPUNOV vX.Y.Z"` (replacing `X.Y.Z` with the release version from `pom.xml`, which must match `frontend/package.json`) and push the tag. The release workflow fails if the tag version does not match `pom.xml`.
 5. `.github/workflows/release.yml` builds the artifacts and attaches the shaded jar, zip and tar.gz to the GitHub release.
 6. Publish the release notes from `CHANGELOG.md`.
+7. Confirm the GitHub release contains exactly the three assets for the new version (`lyapunov-<version>-all.jar`, `lyapunov-<version>-bin.zip`, `lyapunov-<version>-bin.tar.gz`) and no assets from earlier versions; delete any stale asset if a previous run left one behind.
 
 Snapshot builds are not released. The assembly id `bin` and artifact versions are derived from `pom.xml`, so no manual version edits are required in the descriptor.
 

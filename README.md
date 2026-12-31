@@ -64,7 +64,7 @@ flowchart TD
 | `postgres` | 5432 | PostgreSQL 16; schema managed by Flyway migrations on service startup |
 | `kafka` | 9092 | Apache Kafka 3.7 (KRaft) |
 | `api` | 127.0.0.1:8080 | Health/readiness API (`/api/v1/health`, `/api/v1/health/ready`) |
-| `reliability-api` | 127.0.0.1:8081 | Authenticated Reliability API + bundled v0.3.1 developer workbench UI at `/` |
+| `reliability-api` | 127.0.0.1:8081 | Authenticated Reliability API + bundled developer workbench UI at `/` |
 | `worker` | - | Outbox relay worker publishing to `lyapunov.events` |
 | `consumer` | - | Kafka inbox consumer processing into PostgreSQL |
 | `metrics-updater`, `node-exporter`, `prometheus`, `grafana` | 9100 / 9090 / 3000 | Worker metrics pipeline and dashboard |
@@ -174,7 +174,7 @@ export LYAPUNOV_JDBC_URL='jdbc:postgresql://localhost:5432/lyapunov'
 export LYAPUNOV_DB_USER='lyapunov'
 export LYAPUNOV_DB_PASSWORD='password'
 
-JAR=target/lyapunov-0.3.1-all.jar
+JAR=$(ls target/*-all.jar)
 java -cp "$JAR" com.lyapunov.sample.SampleOrderCli init
 java -cp "$JAR" com.lyapunov.sample.SampleOrderCli demo-atomicity
 java -cp "$JAR" com.lyapunov.sample.SampleOrderCli create order-sample-1 1250
@@ -242,7 +242,8 @@ export LYAPUNOV_DB_USER='lyapunov'
 export LYAPUNOV_DB_PASSWORD='password'
 export KAFKA_BOOTSTRAP_SERVERS='localhost:9092'
 
-java -cp target/lyapunov-0.3.1-all.jar \
+JAR=$(ls target/*-all.jar)
+java -cp "$JAR" \
   com.lyapunov.evidence.ReliabilityEvidenceCli \
   --report-dir reports/evidence
 ```
@@ -258,11 +259,12 @@ Run `com.lyapunov.evidence.PublishWindowEvidenceCli` for the publish-window cras
 ```bash
 # On shared local Compose, pause the long-lived worker so it cannot claim the experiment's outbox rows
 docker pause lyapunov-worker
+JAR=$(ls target/*-all.jar)
 LYAPUNOV_JDBC_URL='jdbc:postgresql://localhost:5432/lyapunov' \
 LYAPUNOV_DB_USER='lyapunov' \
 LYAPUNOV_DB_PASSWORD='password' \
 KAFKA_BOOTSTRAP_SERVERS='localhost:9092' \
-java -cp target/lyapunov-0.3.1-all.jar \
+java -cp "$JAR" \
   com.lyapunov.evidence.ConsumerDeduplicationEvidenceCli \
   --report-dir reports/evidence \
   --report-name consumer-inbox-dedup \
@@ -282,11 +284,12 @@ Measured on local Compose (2026-12-29): 4 target deliveries consumed and offset-
 trap 'docker unpause lyapunov-worker' EXIT
 docker pause lyapunov-worker
 
+JAR=$(ls target/*-all.jar)
 LYAPUNOV_JDBC_URL='jdbc:postgresql://localhost:5432/lyapunov' \
 LYAPUNOV_DB_USER='lyapunov' \
 LYAPUNOV_DB_PASSWORD='password' \
 KAFKA_BOOTSTRAP_SERVERS='localhost:9092' \
-java -cp target/lyapunov-0.3.1-all.jar \
+java -cp "$JAR" \
   com.lyapunov.evidence.WorkerCrashRecoveryEvidenceCli \
   --report-dir reports/evidence \
   --report-name worker-crash-recovery \
@@ -322,7 +325,8 @@ Integration tests start real `postgres:16-alpine` and `apache/kafka:3.7.0` conta
 
 ```powershell
 .\mvnw.cmd -q -DskipTests package
-java -jar target/lyapunov-0.3.1-all.jar --help
+$jar = (Get-Item target\*-all.jar).FullName
+java -jar $jar --help
 ```
 
 Commands:
@@ -342,7 +346,7 @@ lyapunov chaos clear
 lyapunov dupcheck --topic lyapunov.events --partition 0 --offset 12 --group lyapunov-consumer --jdbc-url ... --db-user ... --query "SELECT ..."
 ```
 
-`lyapunov status` through `lyapunov chaos` talk to the authenticated Reliability API (default `http://127.0.0.1:8081`, override with `--api-url` or `LYAPUNOV_API_URL`, and pass `--api-token` or `LYAPUNOV_API_TOKEN`; Compose defaults to `local-demo-token`). `lyapunov dupcheck` works directly against local Kafka and PostgreSQL instead of the REST API; see [docs/DUPCHECK.md](docs/DUPCHECK.md). `lyapunov --version` reports `LYAPUNOV 0.3.1`, read from the Maven-filtered build version.
+`lyapunov status` through `lyapunov chaos` talk to the authenticated Reliability API (default `http://127.0.0.1:8081`, override with `--api-url` or `LYAPUNOV_API_URL`, and pass `--api-token` or `LYAPUNOV_API_TOKEN`; Compose defaults to `local-demo-token`). `lyapunov dupcheck` works directly against local Kafka and PostgreSQL instead of the REST API; see [docs/DUPCHECK.md](docs/DUPCHECK.md). `lyapunov --version` reports `LYAPUNOV <version>`, read from the Maven-filtered build version in `pom.xml`.
 
 ### Monitoring
 
@@ -431,4 +435,4 @@ LYAPUNOV/
 - Consumer dead-letter inspection, replay and skip are available through the authenticated REST API (`dlq:operator`) and the unified `lyapunov consumer-dead-letters` CLI; `ConsumerDeadLetterCli` remains a standalone local tool. See [docs/DEAD_LETTER_OPERATIONS.md](docs/DEAD_LETTER_OPERATIONS.md).
 - `lyapunov dupcheck` checks only the state visible to one read-only `SELECT`, supports localhost brokers only, and injects a real duplicate Kafka record. A consumer that commits offsets before completing its work can yield a false `PASS`; see [docs/DUPCHECK.md](docs/DUPCHECK.md#limits).
 - Chaos faults are bounded operational tests for local/staging environments. Do not arm `WORKER_CRASH` or `CONSUMER_STALL` against production services.
-- The project version is `0.3.1`; tagged releases are handled by [.github/workflows/release.yml](.github/workflows/release.yml).
+- The project version is defined once in `pom.xml` and mirrored in `frontend/package.json`; tagged releases are handled by [.github/workflows/release.yml](.github/workflows/release.yml).

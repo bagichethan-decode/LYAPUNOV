@@ -4,6 +4,8 @@ All notable changes to LYAPUNOV are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-31
+
 ### Added
 
 - **Retention-aware `ReliabilityVerifier`**: scopes PostgreSQL `PUBLISHED` rows against retained Kafka history per partition using `last_published_at` and minimum retained record timestamps (`LYAPUNOV_VERIFIER_CLOCK_SKEW_SECONDS`, `--since` / `LYAPUNOV_VERIFIER_SINCE`), separates provably retention-deleted rows from `Missing`, returns `INCONCLUSIVE` instead of a false `PASS` or false `Missing` on compaction policies or untrustworthy boundaries, and maps keys to partitions with Kafka's murmur2 default partitioner. Details and measured local runs in `docs/RELIABILITY_EVIDENCE.md`.
@@ -13,11 +15,16 @@ All notable changes to LYAPUNOV are documented here. The format is based on [Kee
 
 ### Changed
 
-- Shaded-jar and archive commands in operator, integration, benchmark, migration and evidence docs now reference `lyapunov-0.3.1-all.jar` (and `0.3.1` archives) instead of stale `0.2.0` artifacts; worker-heartbeat and Prometheus metric examples use the runnable `all` jar rather than `"target/...jar;..."`; the release tag example uses `vX.Y.Z`.
+- Operator, integration, benchmark, migration and evidence documentation now resolves the shaded jar and distribution archives with version-agnostic shell patterns (`JAR=$(ls target/*-all.jar)` in bash, `$jar = (Get-Item target\*-all.jar).FullName` in PowerShell) instead of pinning a concrete release version in command snippets; worker-heartbeat and Prometheus metric examples likewise use the runnable `all` jar, and the release tag example uses `vX.Y.Z`.
+- The project version is single-sourced from `pom.xml`: the unified CLI, workbench OpenAPI `info.version` and footer, frontend package, Kubernetes workload image tags and the release workflow now derive from or are checked against that one version, so a release cannot silently ship mismatched artifacts. `VersionConsistencyTest` guards this drift in `clean verify`.
 
 ### Fixed
 
 - `EvidenceReport` Markdown cards now render step notes in a fifth `Note` table column instead of appending them after the closing pipe of a four-column row (where GitHub-flavored Markdown silently dropped them), and strip `\r` in cells so CRLF notes cannot split table rows.
+
+### Verification
+
+- Java 21 `clean verify` passes (394 tests, 0 failures, 0 errors, including `VersionConsistencyTest` and the OpenAPI version assertion); frontend `npm test` (4 tests) and `npm run build` pass; CI `real-process-evidence` is green on the release commit.
 
 ## [0.3.1] - 2026-12-26
 

@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.lyapunov.chaos.ChaosCommand;
 import com.lyapunov.chaos.ChaosCommandRepository;
+import com.lyapunov.cli.LyapunovVersionProvider;
 import com.lyapunov.repository.ConsumerDeadLetterRepository;
 import com.lyapunov.repository.OutboxQueueStats;
 import com.lyapunov.repository.OutboxQueueStatsRepository;
@@ -474,7 +475,7 @@ final class WorkbenchApi {
               "openapi": "3.0.3",
               "info": {
                 "title": "LYAPUNOV Workbench API",
-                "version": "0.3.1",
+                "version": "__LYAPUNOV_VERSION__",
                 "description": "Event composer, inspector and declarative reliability scenarios on top of the LYAPUNOV engine."
               },
               "servers": [{"url": "/"}],
@@ -500,6 +501,9 @@ final class WorkbenchApi {
               }
             }
             """;
-        return JSON.readTree(spec.getBytes(StandardCharsets.UTF_8));
+        String versionedSpec = spec.replace(
+            "__LYAPUNOV_VERSION__", LyapunovVersionProvider.version()
+        );
+        return JSON.readTree(versionedSpec.getBytes(StandardCharsets.UTF_8));
     }
 }

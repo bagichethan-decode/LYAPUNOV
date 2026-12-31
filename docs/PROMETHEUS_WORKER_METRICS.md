@@ -7,11 +7,12 @@ LYAPUNOV can export its persisted worker registry as Prometheus text exposition 
 Set `LYAPUNOV_JDBC_URL`, `LYAPUNOV_DB_USER`, and `LYAPUNOV_DB_PASSWORD`, then run:
 
 ```powershell
+$jar = (Get-Item target\*-all.jar).FullName
 # Write metrics to stdout
-java -cp "target/lyapunov-0.3.1-all.jar" com.lyapunov.cli.WorkerMetricsCli
+java -cp "$jar" com.lyapunov.cli.WorkerMetricsCli
 
 # Write an atomically replaced textfile for the Prometheus node_exporter textfile collector
-java -cp "target/lyapunov-0.3.1-all.jar" com.lyapunov.cli.WorkerMetricsCli 30 "C:\prometheus\textfile\lyapunov-workers.prom"
+java -cp "$jar" com.lyapunov.cli.WorkerMetricsCli 30 "C:\prometheus\textfile\lyapunov-workers.prom"
 ```
 
 The first argument is the stale-heartbeat threshold in seconds (default 30). The optional second argument is an output file. File output is written to a temporary file in the destination directory and then atomically replaced where the filesystem supports atomic moves.

@@ -124,7 +124,7 @@ DELETE /api/v1/chaos
 Commands are persisted in `chaos_commands` for cross-process synchronization. Fault duration is capped at 3,600,000 ms (1 hour). `requestedBy`, when supplied, must equal the authenticated principal. Faults are application-level hooks, not real infrastructure outages.
 
 
-### Workbench (v0.3.1)
+### Workbench
 Requires the existing scopes (no new roles). The workbench UI is served by the same server at / when bundled; CORS is restricted to LYAPUNOV_WORKBENCH_CORS_ORIGINS (default loopback dev ports + :8081).
 
 `	ext

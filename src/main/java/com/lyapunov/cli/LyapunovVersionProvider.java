@@ -17,7 +17,7 @@ public final class LyapunovVersionProvider implements CommandLine.IVersionProvid
         return new String[] { "LYAPUNOV " + version() };
     }
 
-    static String version() {
+    public static String version() {
         try (InputStream input = LyapunovVersionProvider.class.getResourceAsStream(
                 "/lyapunov-version.properties")) {
             if (input == null) {

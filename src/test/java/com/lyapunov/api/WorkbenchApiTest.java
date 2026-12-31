@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import com.lyapunov.cli.LyapunovVersionProvider;
 import com.lyapunov.schema.SchemaBootstrap;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -24,7 +25,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * End-to-end tests for the v0.3.1 workbench API, including principal isolation,
+ * End-to-end tests for the workbench API, including principal isolation,
  * event inspection, collections, declarative scenarios and CORS.
  */
 class WorkbenchApiTest {
@@ -139,7 +140,13 @@ class WorkbenchApiTest {
             "/api/v1/workbench/openapi.json", "alice-token"
         );
         assertEquals(200, openApi.statusCode());
-        assertEquals("3.0.3", JSON.readTree(openApi.body()).path("openapi").asText());
+        JsonNode openApiBody = JSON.readTree(openApi.body());
+        assertEquals("3.0.3", openApiBody.path("openapi").asText());
+        assertEquals(
+            LyapunovVersionProvider.version(),
+            openApiBody.path("info").path("version").asText(),
+            "OpenAPI info.version must track the Maven-filtered build version"
+        );
     }
 
     @Test
