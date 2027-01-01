@@ -122,6 +122,39 @@ export const CHAOS_PRESETS: ChaosPreset[] = [
     recoveryBudgetMs: 25000,
     waitTimeoutMillis: 25000,
   },
+  {
+    id: 'poison-pill',
+    title: 'Poison Pill → DLQ',
+    name: 'Preset: poison pill dead-letter',
+    description:
+      'The first event is flagged poison=true, so the sample business work always rejects it: retries exhaust into consumer_dead_letters, the offset commits, and later events still process. Expected FAIL on no_dead_letters/no_missing_events — then inspect or skip it in the Dead Letter Queue.',
+    blurb: 'One event always fails processing and lands in the DLQ while the partition keeps flowing. Expected FAIL report — check Dead Letter Queue.',
+    fault: '',
+    faultDurationMillis: 0,
+    events: [
+      {
+        aggregateType: 'ORDER',
+        aggregateId: 'preset-poison-order',
+        eventType: 'ORDER_CREATED',
+        payload: { orderId: 'preset-poison-order', poison: true },
+      },
+      {
+        aggregateType: 'ORDER',
+        aggregateId: 'preset-poison-order',
+        eventType: 'ORDER_PAID',
+        payload: { orderId: 'preset-poison-order', amount: 1250, currency: 'INR' },
+      },
+      {
+        aggregateType: 'ORDER',
+        aggregateId: 'preset-poison-order',
+        eventType: 'ORDER_SHIPPED',
+        payload: { orderId: 'preset-poison-order', carrier: 'demo' },
+      },
+    ],
+    assertions: [...STANDARD_ASSERTIONS],
+    recoveryBudgetMs: 60000,
+    waitTimeoutMillis: 60000,
+  },
 ];
 
 export function presetDefinition(preset: ChaosPreset): ScenarioDefinition {
@@ -132,7 +165,9 @@ export function presetDefinition(preset: ChaosPreset): ScenarioDefinition {
   }
   return {
     events,
-    faults: [{ fault: preset.fault, durationMillis: preset.faultDurationMillis }],
+    faults: preset.fault
+      ? [{ fault: preset.fault, durationMillis: preset.faultDurationMillis }]
+      : [],
     assertions,
     waitTimeoutMillis: preset.waitTimeoutMillis,
   };

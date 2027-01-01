@@ -1,5 +1,6 @@
 package com.lyapunov.inbox;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.Header;
 
@@ -18,8 +19,15 @@ import java.util.UUID;
  * <p>Because the projection insert shares the inbox transaction, both rows
  * commit or roll back together, and duplicate Kafka deliveries are filtered by
  * the inbox before this work runs.
+ *
+ * <p>Payloads explicitly flagged {@code "poison": true} are permanently
+ * invalid business payloads for this sample work and are always rejected, so
+ * the consumer's bounded-retry dead-letter path can be exercised end to end.
+ * Every other payload (including non-JSON text) is projected unchanged.
  */
 public final class JdbcKafkaInboxWork implements KafkaInboxWork {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     private static final String INSERT_SQL = """
         INSERT INTO consumer_processed_events (
@@ -88,6 +96,11 @@ public final class JdbcKafkaInboxWork implements KafkaInboxWork {
             }
         }
 
+        if (isPoisonPayload(record.value())) {
+            throw new SQLException(
+                "Poison payload rejected by business work (poison=true) for event " + eventId);
+        }
+
         try (PreparedStatement statement = connection.prepareStatement(INSERT_SQL)) {
             statement.setString(1, consumerName);
             statement.setObject(2, eventId);
@@ -110,6 +123,20 @@ public final class JdbcKafkaInboxWork implements KafkaInboxWork {
             statement.setString(7, record.value());
             statement.setString(8, header(record, "lyapunov-correlation-id"));
             statement.executeUpdate();
+        }
+    }
+
+    static boolean isPoisonPayload(String payloadJson) {
+        if (payloadJson == null || payloadJson.isBlank()) {
+            return false;
+        }
+        try {
+            var payload = JSON.readTree(payloadJson);
+            return payload.isObject()
+                && payload.path("poison").isBoolean()
+                && payload.path("poison").booleanValue();
+        } catch (Exception malformedJson) {
+            return false;
         }
     }
 

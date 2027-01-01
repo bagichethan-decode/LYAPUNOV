@@ -1166,6 +1166,86 @@ class KafkaInboxConsumerTest {
         }
     }
 
+    @Test
+    void jdbcWorkPoisonPayloadDeadLettersAfterBoundedAttempts() throws Exception {
+        String topic = "lyapunov-poison-jdbc-" + UUID.randomUUID();
+        String consumerName = "poison-jdbc-" + UUID.randomUUID();
+        TopicPartition partition = new TopicPartition(topic, 0);
+        UUID poisonId = UUID.randomUUID();
+        UUID validId = UUID.randomUUID();
+
+        MockConsumer<String, String> mock =
+            new MockConsumer<>(OffsetResetStrategy.EARLIEST);
+        mock.updateBeginningOffsets(Map.of(partition, 0L));
+
+        try (KafkaInboxConsumer consumer = new KafkaInboxConsumer(
+            mock, topic, consumerName, processor,
+            new JdbcKafkaInboxWork(consumerName),
+            2
+        )) {
+            mock.rebalance(List.of(partition));
+
+            mock.addRecord(poisonProjectionRecord(topic, 0L, poisonId));
+            mock.addRecord(projectionRecord(topic, 1L, validId));
+
+            assertThrows(
+                SQLException.class,
+                () -> consumer.processAvailable(Duration.ZERO)
+            );
+
+            assertEquals(1, deadLetterAttempts(consumerName, topic, 0, 0L));
+            assertEquals(0, inboxCount(consumerName, poisonId));
+            assertNull(mock.committed(partition),
+                "Offset must not advance while retry budget remains");
+
+            // MockConsumer does not re-serve records after seek(), so simulate
+            // broker redelivery of the same two offsets.
+            mock.addRecord(poisonProjectionRecord(topic, 0L, poisonId));
+            mock.addRecord(projectionRecord(topic, 1L, validId));
+
+            assertEquals(2, consumer.processAvailable(Duration.ZERO));
+
+            assertEquals(1, deadLetterCount(consumerName, topic, 0, 0L));
+            assertEquals(2, deadLetterAttempts(consumerName, topic, 0, 0L));
+            assertEquals(0, inboxCount(consumerName, poisonId));
+            assertEquals(1, processedEventCount(consumerName, validId));
+            assertEquals(1, inboxCount(consumerName, validId));
+            assertEquals(2L, mock.committed(partition).offset());
+        }
+    }
+
+    private static ConsumerRecord<String, String> poisonProjectionRecord(
+        String topic,
+        long offset,
+        UUID eventId
+    ) {
+        ConsumerRecord<String, String> record = new ConsumerRecord<>(
+            topic, 0, offset, "ORDER:order-poison",
+            "{\"orderId\":\"order-poison\",\"poison\":true}"
+        );
+        record.headers().add(
+            "lyapunov-event-id",
+            eventId.toString().getBytes(StandardCharsets.UTF_8)
+        );
+        record.headers().add(
+            "lyapunov-event-type",
+            "ORDER_CREATED".getBytes(StandardCharsets.UTF_8)
+        );
+        record.headers().add(
+            "lyapunov-aggregate-type",
+            "ORDER".getBytes(StandardCharsets.UTF_8)
+        );
+        record.headers().add(
+            "lyapunov-aggregate-id",
+            "order-poison".getBytes(StandardCharsets.UTF_8)
+        );
+        record.headers().add(
+            "lyapunov-sequence",
+            "1".getBytes(StandardCharsets.UTF_8)
+        );
+        return record;
+    }
+
     private static ConsumerRecord<String, String> recordWithHeaders(
         String topic,
         long offset,

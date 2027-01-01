@@ -26,14 +26,26 @@ const BACKEND_ASSERTIONS = new Set([
 ]);
 
 describe('chaos presets', () => {
-  it('offers four presets with unique ids', () => {
-    expect(CHAOS_PRESETS).toHaveLength(4);
-    expect(new Set(CHAOS_PRESETS.map((preset) => preset.id)).size).toBe(4);
+  it('offers five presets with unique ids', () => {
+    expect(CHAOS_PRESETS).toHaveLength(5);
+    expect(new Set(CHAOS_PRESETS.map((preset) => preset.id)).size).toBe(5);
+  });
+
+  it('poison pill preset poisons only the first event and arms no fault', () => {
+    const preset = CHAOS_PRESETS.find((item) => item.id === 'poison-pill');
+    expect(preset).toBeDefined();
+    const definition = presetDefinition(preset!);
+    expect(definition.faults).toEqual([]);
+    expect(definition.events[0]?.payload).toMatchObject({ poison: true });
+    expect(definition.events[1]?.payload).not.toMatchObject({ poison: true });
+    expect(definition.events[2]?.payload).not.toMatchObject({ poison: true });
   });
 
   it('uses only backend-supported faults in presets and dropdown options', () => {
     for (const preset of CHAOS_PRESETS) {
-      expect(BACKEND_FAULTS.has(preset.fault), preset.id).toBe(true);
+      if (preset.fault) {
+        expect(BACKEND_FAULTS.has(preset.fault), preset.id).toBe(true);
+      }
     }
     for (const option of CHAOS_FAULT_OPTIONS) {
       expect(BACKEND_FAULTS.has(option.value), option.value).toBe(true);
@@ -49,10 +61,14 @@ describe('chaos presets', () => {
       for (const event of definition.events) {
         expect(event.aggregateType.trim()).not.toBe('');
       }
-      expect(definition.faults).toHaveLength(1);
-      expect(definition.faults?.[0]?.fault).toBe(preset.fault);
-      expect(definition.faults?.[0]?.durationMillis).toBeGreaterThanOrEqual(1);
-      expect(definition.faults?.[0]?.durationMillis).toBeLessThanOrEqual(3_600_000);
+      if (preset.fault) {
+        expect(definition.faults).toHaveLength(1);
+        expect(definition.faults?.[0]?.fault).toBe(preset.fault);
+        expect(definition.faults?.[0]?.durationMillis).toBeGreaterThanOrEqual(1);
+        expect(definition.faults?.[0]?.durationMillis).toBeLessThanOrEqual(3_600_000);
+      } else {
+        expect(definition.faults).toEqual([]);
+      }
       expect(definition.waitTimeoutMillis).toBeGreaterThanOrEqual(100);
       expect(definition.waitTimeoutMillis).toBeLessThanOrEqual(60_000);
       for (const assertion of definition.assertions ?? []) {
