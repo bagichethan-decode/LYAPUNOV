@@ -12,8 +12,8 @@
 class Lyapunov < Formula
   desc "Distributed event reliability and fault verification platform"
   homepage "https://github.com/bagichethan-decode/LYAPUNOV"
-  url "https://github.com/bagichethan-decode/LYAPUNOV/releases/download/v0.5.0/lyapunov-0.5.0-bin.tar.gz"
-  sha256 "ea1ae6c0a567c73fb861261c2aee69d968e682e3549ff78d40e3b79a52936c0e"
+  url "https://github.com/bagichethan-decode/LYAPUNOV/releases/download/v0.5.1/lyapunov-0.5.1-bin.tar.gz"
+  sha256 "5e9c8050d01991d5f4bb6d017856a8801ff24df2452d7eff805ae427fe70300a"
   license "MIT"
 
   depends_on "openjdk@21"
