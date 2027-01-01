@@ -2,6 +2,7 @@ package com.lyapunov.cli;
 
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
 
 import java.io.ByteArrayOutputStream;
@@ -16,10 +17,14 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DemoCommandTest {
+
+    @TempDir
+    private Path tempRoot;
 
     private record Result(int exitCode, String out, String err) {
     }
@@ -212,6 +217,49 @@ class DemoCommandTest {
             assertEquals(1, result.exitCode());
             assertTrue(result.err().contains("Timed out"), result.err());
         } finally {
+            LyapunovCli.DemoCommand.browserOpener = originalOpener;
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void demoFallsBackToBundledComposeOutsideCheckout() throws Exception {
+        HttpServer server = startHealthStub(200);
+        Path emptyWorkDir = Files.createDirectories(tempRoot.resolve("empty"));
+        Path fakeHome = Files.createDirectories(tempRoot.resolve("home"));
+        List<List<String>> commands = new ArrayList<>();
+        String originalUserDir = System.getProperty("user.dir");
+        String originalUserHome = System.getProperty("user.home");
+        var originalRunner = LyapunovCli.DemoCommand.processRunner;
+        var originalOpener = LyapunovCli.DemoCommand.browserOpener;
+        try {
+            System.setProperty("user.dir", emptyWorkDir.toString());
+            System.setProperty("user.home", fakeHome.toString());
+            LyapunovCli.DemoCommand.processRunner = command -> {
+                commands.add(List.copyOf(command));
+                return 0;
+            };
+            LyapunovCli.DemoCommand.browserOpener = url -> {
+                throw new AssertionError("browser must not open with --no-open");
+            };
+
+            Result result = executeCaptured(
+                "--api-url", baseUrl(server), "demo", "--no-open"
+            );
+
+            assertEquals(0, result.exitCode(), result.err());
+            assertEquals(1, commands.size());
+            Path expected = fakeHome.resolve(".lyapunov/demo/docker-compose.yml")
+                .toAbsolutePath();
+            assertEquals(expected.toString(), commands.get(0).get(3));
+            assertTrue(Files.isRegularFile(expected));
+            String bundled = Files.readString(expected, StandardCharsets.UTF_8);
+            assertTrue(bundled.contains("ghcr.io/bagichethan-decode/lyapunov:"), bundled);
+            assertFalse(bundled.contains("build:"), bundled);
+        } finally {
+            System.setProperty("user.dir", originalUserDir);
+            System.setProperty("user.home", originalUserHome);
+            LyapunovCli.DemoCommand.processRunner = originalRunner;
             LyapunovCli.DemoCommand.browserOpener = originalOpener;
             server.stop(0);
         }

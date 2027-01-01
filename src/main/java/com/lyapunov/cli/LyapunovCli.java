@@ -12,6 +12,7 @@ import picocli.CommandLine.ParentCommand;
 import picocli.CommandLine.Spec;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -20,6 +21,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -133,7 +135,7 @@ public final class LyapunovCli implements Runnable {
 
         @Option(
             names = "--compose-file",
-            description = "Path to docker-compose.yml (default: discover from the current directory upward)."
+            description = "Path to docker-compose.yml (default: checkout compose if found, otherwise the bundled playground compose)."
         )
         private String composeFile;
 
@@ -172,10 +174,16 @@ public final class LyapunovCli implements Runnable {
 
             Path resolvedCompose = null;
             if (!skipUp) {
-                resolvedCompose = resolveComposeFile(composeFile);
+                try {
+                    resolvedCompose = resolveComposeFile(composeFile);
+                } catch (IOException failure) {
+                    System.err.println("demo: could not prepare compose file: "
+                        + failure.getMessage());
+                    return 1;
+                }
                 if (resolvedCompose == null) {
                     System.err.println(composeFile == null
-                        ? "demo: no docker-compose.yml found from the current directory upward; "
+                        ? "demo: bundled playground compose file is unavailable in this build; "
                             + "pass --compose-file or run from a LYAPUNOV checkout."
                         : "demo: compose file not found: " + composeFile);
                     return 1;
@@ -260,12 +268,12 @@ public final class LyapunovCli implements Runnable {
             }
         }
 
-        static Path resolveComposeFile(String explicit) {
+        static Path resolveComposeFile(String explicit) throws IOException {
             if (explicit != null && !explicit.isBlank()) {
                 Path path = Path.of(explicit);
                 return Files.isRegularFile(path) ? path.toAbsolutePath() : null;
             }
-            Path dir = Path.of("").toAbsolutePath();
+            Path dir = Path.of(System.getProperty("user.dir", ".")).toAbsolutePath();
             while (dir != null) {
                 for (String name : List.of("docker-compose.yml", "docker-compose.yaml")) {
                     Path candidate = dir.resolve(name);
@@ -275,7 +283,22 @@ public final class LyapunovCli implements Runnable {
                 }
                 dir = dir.getParent();
             }
-            return null;
+            return bundledComposeFile();
+        }
+
+        private static Path bundledComposeFile() throws IOException {
+            Path dir = Path.of(
+                System.getProperty("user.home"), ".lyapunov", "demo");
+            Path target = dir.resolve("docker-compose.yml");
+            try (InputStream input = DemoCommand.class.getResourceAsStream(
+                    "/demo/docker-compose.yml")) {
+                if (input == null) {
+                    return null;
+                }
+                Files.createDirectories(dir);
+                Files.copy(input, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+            return target;
         }
 
         private static int runProcessInherit(List<String> command) throws Exception {

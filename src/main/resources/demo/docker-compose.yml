@@ -1,0 +1,139 @@
+# Bundled LYAPUNOV playground stack.
+#
+# This file ships inside the shaded jar and is extracted by `lyapunov demo`
+# to ~/.lyapunov/demo/docker-compose.yml when no checkout compose file is
+# found, so the released tarball works from an empty folder with only
+# Docker + Java 21. ${project.version} is Maven-filtered at build time to
+# this release's version; the component services use the published GHCR
+# image (no local build). Local/demo only: all host ports bind to 127.0.0.1
+# and credentials are demo defaults.
+
+name: lyapunov-demo
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: lyapunov
+      POSTGRES_USER: lyapunov
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lyapunov -d lyapunov"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  kafka:
+    image: apache/kafka:3.7.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:29092,EXTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafkadata:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 30s
+
+  reliability-api:
+    image: ghcr.io/bagichethan-decode/lyapunov:${project.version}
+    restart: unless-stopped
+    environment:
+      JAVA_MAIN_CLASS: com.lyapunov.api.ReliabilityApiServer
+      LYAPUNOV_API_HOST: 0.0.0.0
+      LYAPUNOV_API_PORT: 8081
+      # LOCAL DEMO ONLY: override with secrets-backed tokens outside loopback demos.
+      LYAPUNOV_API_TOKENS: ${LYAPUNOV_API_TOKENS:-local-demo-token:local-operator:events:write,events:read,workers:read,chaos:control,dlq:operator,metrics:read}
+      LYAPUNOV_WORKBENCH_CORS_ORIGINS: ${LYAPUNOV_WORKBENCH_CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:8081,http://127.0.0.1:8081}
+      LYAPUNOV_CONSUMER_NAME: ${LYAPUNOV_CONSUMER_NAME:-lyapunov-consumer}
+      LYAPUNOV_JDBC_URL: jdbc:postgresql://postgres:5432/lyapunov
+      LYAPUNOV_DB_USER: lyapunov
+      LYAPUNOV_DB_PASSWORD: ${POSTGRES_PASSWORD:-password}
+    ports:
+      - "127.0.0.1:8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - java
+        - -cp
+        - /app/app.jar:/app/dependency/*
+        - com.lyapunov.cli.ApiHealthcheckCli
+        - /health
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  worker:
+    image: ghcr.io/bagichethan-decode/lyapunov:${project.version}
+    restart: unless-stopped
+    environment:
+      JAVA_MAIN_CLASS: com.lyapunov.cli.OutboxRelayWorkerCli
+      LYAPUNOV_JDBC_URL: jdbc:postgresql://postgres:5432/lyapunov
+      LYAPUNOV_DB_USER: lyapunov
+      LYAPUNOV_DB_PASSWORD: ${POSTGRES_PASSWORD:-password}
+      LYAPUNOV_WORKER_ID: lyapunov-relay
+      LYAPUNOV_WORKER_BATCH_SIZE: 100
+      LYAPUNOV_WORKER_MAX_RETRIES: 8
+      LYAPUNOV_WORKER_LEASE_SECONDS: 30
+      LYAPUNOV_WORKER_POLL_MILLIS: 500
+      LYAPUNOV_WORKER_BASE_RETRY_DELAY_MILLIS: 1000
+      LYAPUNOV_WORKER_MAX_RETRY_DELAY_SECONDS: 300
+      LYAPUNOV_WORKER_HEARTBEAT_SECONDS: 10
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      LYAPUNOV_KAFKA_TOPIC: lyapunov.events
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  consumer:
+    image: ghcr.io/bagichethan-decode/lyapunov:${project.version}
+    restart: unless-stopped
+    environment:
+      JAVA_MAIN_CLASS: com.lyapunov.cli.KafkaInboxConsumerCli
+      LYAPUNOV_JDBC_URL: jdbc:postgresql://postgres:5432/lyapunov
+      LYAPUNOV_DB_USER: lyapunov
+      LYAPUNOV_DB_PASSWORD: ${POSTGRES_PASSWORD:-password}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      LYAPUNOV_KAFKA_TOPIC: lyapunov.events
+      LYAPUNOV_CONSUMER_GROUP_ID: lyapunov-consumer
+      LYAPUNOV_CONSUMER_NAME: lyapunov-consumer
+      LYAPUNOV_CONSUMER_POLL_TIMEOUT_MS: 1000
+      LYAPUNOV_CONSUMER_FAILURE_BACKOFF_MS: 1000
+      LYAPUNOV_CONSUMER_MAX_BUSINESS_ATTEMPTS: 5
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  kafkadata:

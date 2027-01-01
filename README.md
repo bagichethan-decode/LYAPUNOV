@@ -29,12 +29,13 @@ Package-manager installs:
 
 ```bash
 brew install bagichethan-decode/tap/lyapunov   # Homebrew (macOS/Linux)
-docker run --rm -p 127.0.0.1:8081:8081 \
-  -e LYAPUNOV_API_HOST=0.0.0.0 \
-  -e LYAPUNOV_JDBC_URL=jdbc:postgresql://host.docker.internal:5432/lyapunov \
-  -e LYAPUNOV_DB_USER=lyapunov -e LYAPUNOV_DB_PASSWORD=password \
-  -e KAFKA_BOOTSTRAP_SERVERS=host.docker.internal:9092 \
-  ghcr.io/bagichethan-decode/lyapunov:latest
+
+# No source checkout? The release tarball demo is self-contained: it extracts its
+# bundled playground compose (published GHCR image, loopback ports) and starts
+# PostgreSQL + Kafka + API + worker + consumer, so events really flow end to end:
+tar -xzf lyapunov-<version>-bin.tar.gz
+cd lyapunov-<version>
+./bin/lyapunov demo        # Windows: bin\lyapunov.cmd demo
 ```
 
 Real output from a local run (31 Dec 2026) — playground startup, the publish-window worker-kill preset recovering via lease expiry, and a headless suite check:

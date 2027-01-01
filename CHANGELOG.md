@@ -4,6 +4,10 @@ All notable changes to LYAPUNOV are documented here. The format is based on [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- **`lyapunov demo` from the released package in an empty folder**: the shaded jar now bundles the playground compose file (published `ghcr.io/bagichethan-decode/lyapunov:<version>` image, no local build, loopback-bound ports), extracted to `~/.lyapunov/demo/` when no `--compose-file` is given and no checkout compose file is found. Previously the released tarball failed outside a source checkout. Covered by an empty-folder CI smoke job (start → create event → confirm `consumer_processed_events` → tear down).
+
 ## [0.5.0] - 2026-12-31
 
 ### Added

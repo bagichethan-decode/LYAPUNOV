@@ -98,6 +98,54 @@ class VersionConsistencyTest {
         );
     }
 
+    @Test
+    void bundledDemoComposeUsesPublishedImageWithoutBuild() throws Exception {
+        String pomVersion = projectVersion();
+        String source = Files.readString(
+            projectRoot().resolve("src/main/resources/demo/docker-compose.yml"),
+            StandardCharsets.UTF_8
+        );
+
+        assertTrue(
+            source.contains("ghcr.io/bagichethan-decode/lyapunov:${project.version}"),
+            "bundled compose must reference the single-sourced Maven-filtered image version"
+        );
+        Matcher images = Pattern.compile(
+            "ghcr\\.io/bagichethan-decode/lyapunov:").matcher(source);
+        int imageCount = 0;
+        while (images.find()) {
+            imageCount++;
+        }
+        assertEquals(3, imageCount,
+            "reliability-api, worker and consumer must all use the published image");
+        assertFalse(source.contains("build:"),
+            "bundled compose must not build locally");
+
+        Matcher ports = Pattern.compile("\"(\\d+\\.\\d+\\.\\d+\\.\\d+):\\d+:")
+            .matcher(source);
+        List<String> binds = new ArrayList<>();
+        while (ports.find()) {
+            binds.add(ports.group(1));
+        }
+        assertFalse(binds.isEmpty(), "expected published ports in bundled compose");
+        assertEquals(List.of(), binds.stream().filter(bind -> !bind.equals("127.0.0.1")).toList(),
+            "all bundled compose host ports must bind to 127.0.0.1");
+
+        for (String service : List.of("postgres", "kafka", "reliability-api", "worker", "consumer")) {
+            assertTrue(source.contains("\n  " + service + ":"),
+                "bundled compose is missing service " + service);
+        }
+
+        Path filtered = projectRoot().resolve("target/classes/demo/docker-compose.yml");
+        assertTrue(Files.isRegularFile(filtered),
+            "Maven-filtered bundled compose missing under target/classes (run via Maven lifecycle)");
+        String filteredText = Files.readString(filtered, StandardCharsets.UTF_8);
+        assertTrue(filteredText.contains("ghcr.io/bagichethan-decode/lyapunov:" + pomVersion),
+            "filtered bundled compose must carry the pom.xml version " + pomVersion);
+        assertFalse(filteredText.contains("${project.version}"),
+            "filtered bundled compose must not retain the Maven placeholder");
+    }
+
     private static String projectVersion() throws Exception {
         String pom = Files.readString(projectRoot().resolve("pom.xml"), StandardCharsets.UTF_8);
         Matcher matcher = Pattern.compile(

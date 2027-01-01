@@ -7,7 +7,7 @@
 
     <groupId>com.lyapunov</groupId>
     <artifactId>lyapunov</artifactId>
-    <version>0.5.0</version>
+    <version>0.5.1</version>
     <packaging>jar</packaging>
 
     <name>LYAPUNOV</name>
@@ -123,6 +123,7 @@
                 <filtering>true</filtering>
                 <includes>
                     <include>lyapunov-version.properties</include>
+                    <include>demo/docker-compose.yml</include>
                 </includes>
             </resource>
             <resource>
@@ -130,6 +131,7 @@
                 <filtering>false</filtering>
                 <excludes>
                     <exclude>lyapunov-version.properties</exclude>
+                    <exclude>demo/docker-compose.yml</exclude>
                 </excludes>
             </resource>
         </resources>
