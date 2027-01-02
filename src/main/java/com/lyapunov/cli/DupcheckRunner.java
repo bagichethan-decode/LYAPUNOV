@@ -36,7 +36,9 @@ import java.util.concurrent.TimeoutException;
  * observes a duplicate effect.
  *
  * <p>Limits: only state visible to the query is checked, and a consumer that
- * commits offsets before completing its work can produce a false PASS. The
+ * commits offsets before completing its work can produce a false PASS.
+ * Conversely, an observable change after republishing is FAIL even when the
+ * group commit past the new offset could not be confirmed. The
  * caller must supply a deterministic query and a local Kafka broker. Queries
  * run in read-only, non-auto-commit transactions that are rolled back. Before
  * republishing, the query must return at least one non-zero, non-null value and
@@ -223,6 +225,18 @@ public final class DupcheckRunner {
         QueryResult after = executeQuery();
 
         if (!commit.passed()) {
+            if (!before.equals(after)) {
+                return new Result(
+                    Verdict.FAIL,
+                    "duplicate effect observed after republishing, but consumer group "
+                        + config.groupId() + " commit past offset " + newOffset
+                        + " was not observed within "
+                        + config.commitTimeout().getSeconds() + "s"
+                        + " (committedOffset=" + commit.offset() + ")",
+                    config.topic(), config.partition(), config.offset(), config.groupId(),
+                    newOffset, commit.offset(), false, before, after
+                );
+            }
             return new Result(
                 Verdict.INCONCLUSIVE,
                 "consumer group " + config.groupId()

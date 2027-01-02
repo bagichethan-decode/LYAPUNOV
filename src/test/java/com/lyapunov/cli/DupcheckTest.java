@@ -210,6 +210,33 @@ class DupcheckTest {
     }
 
     @Test
+    void duplicateEffectFailsEvenWhenCommitNotObserved() throws Exception {
+        Thread consumerThread = startConsumerCommittingOnlyOriginal(
+            "INSERT INTO dupcheck_naive_effects (event_id) VALUES (?)"
+        );
+        try {
+            awaitCommitted(groupId, 1L);
+            String query = "SELECT count(*) AS effects FROM dupcheck_naive_effects"
+                + " WHERE event_id = '" + eventId + "'";
+
+            Result result = runDupcheck(query, Duration.ofSeconds(2));
+
+            assertEquals(Verdict.FAIL, result.verdict(),
+                "observable duplicate effect must FAIL even without a confirmed commit");
+            assertFalse(result.commitPassedNewOffset());
+            assertEquals(1L, result.newOffset());
+            assertEquals("1", result.before().rows().get(0).get(0));
+            assertEquals("2", result.after().rows().get(0).get(0));
+            assertNotNull(result.reason());
+            assertTrue(result.reason().contains("not observed"), result.reason());
+            assertEquals(2L, endOffset(), "duplicate was published to the topic");
+            assertEquals(2, consumed.size(), "consumer processed original and duplicate");
+        } finally {
+            stopTestConsumer(consumerThread);
+        }
+    }
+
+    @Test
     void missingRecordIsInconclusiveAndDoesNotRepublish() throws Exception {
         commitGroupOffset(groupId, 100L);
         Config config = config(
@@ -611,6 +638,54 @@ class DupcheckTest {
                         if (stopAfterFirst) {
                             return;
                         }
+                    }
+                }
+            } catch (Exception failure) {
+                if (!stopping && !Thread.currentThread().isInterrupted()) {
+                    failure.printStackTrace();
+                }
+            }
+        }, "dupcheck-test-consumer");
+        thread.start();
+        return thread;
+    }
+
+    private Thread startConsumerCommittingOnlyOriginal(String insertSql) {
+        Thread thread = new Thread(() -> {
+            Properties properties = new Properties();
+            properties.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG,
+                KAFKA.getBootstrapServers());
+            properties.put(ConsumerConfig.GROUP_ID_CONFIG, groupId);
+            properties.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG,
+                StringDeserializer.class.getName());
+            properties.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG,
+                StringDeserializer.class.getName());
+            properties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+            properties.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false");
+
+            try (Consumer<String, String> consumer = new KafkaConsumer<>(properties);
+                 Connection conn = dataSource.getConnection()) {
+                testConsumer = consumer;
+                consumer.subscribe(List.of(topic));
+                while (!stopping && !Thread.currentThread().isInterrupted()) {
+                    for (ConsumerRecord<String, String> record
+                            : consumer.poll(Duration.ofMillis(200))) {
+                        Header eventHeader = record.headers()
+                            .lastHeader("lyapunov-event-id");
+                        assertNotNull(eventHeader);
+                        try (PreparedStatement stmt = conn.prepareStatement(insertSql)) {
+                            stmt.setString(1, new String(
+                                eventHeader.value(), StandardCharsets.UTF_8
+                            ));
+                            stmt.executeUpdate();
+                        }
+                        if (record.offset() == 0L) {
+                            consumer.commitSync(Map.of(
+                                new TopicPartition(topic, record.partition()),
+                                new OffsetAndMetadata(record.offset() + 1)
+                            ));
+                        }
+                        consumed.add(record);
                     }
                 }
             } catch (Exception failure) {
