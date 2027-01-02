@@ -1,3 +1,5 @@
+﻿<p align="center"><img src="docs/assets/lyapunov-social.png" alt="LYAPUNOV" /></p>
+
 # LYAPUNOV
 ### Distributed Event Reliability & Fault Verification Platform
 
@@ -480,3 +482,4 @@ LYAPUNOV/
 - **`dupcheck` limits:** one read-only snapshot, localhost brokers only, injects a real duplicate; early-offset-commit consumers can false-PASS. See [DUPCHECK limits](docs/DUPCHECK.md#limits).
 - **Chaos safety:** bounded local/staging tests only — do not arm `WORKER_CRASH`/`CONSUMER_STALL` in production.
 - **Version:** defined once in `pom.xml`, mirrored in `frontend/package.json`; releases via [release.yml](.github/workflows/release.yml).
+
