@@ -1,6 +1,7 @@
 package com.lyapunov.inbox;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.lyapunov.config.Env;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.Header;
 
@@ -9,6 +10,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -21,9 +23,13 @@ import java.util.UUID;
  * the inbox before this work runs.
  *
  * <p>Payloads explicitly flagged {@code "poison": true} are permanently
- * invalid business payloads for this sample work and are always rejected, so
- * the consumer's bounded-retry dead-letter path can be exercised end to end.
- * Every other payload (including non-JSON text) is projected unchanged.
+ * invalid business payloads for this sample work and are rejected — but only
+ * when the demo gate {@code LYAPUNOV_CONSUMER_DEMO_POISON} is enabled
+ * (off by default; the local demo Compose files set it for the consumer).
+ * With the gate off, such payloads are projected like any other, so the
+ * bounded-retry dead-letter path can be exercised end to end in demos
+ * without affecting default deployments. Every other payload (including
+ * non-JSON text) is always projected unchanged.
  */
 public final class JdbcKafkaInboxWork implements KafkaInboxWork {
 
@@ -45,12 +51,34 @@ public final class JdbcKafkaInboxWork implements KafkaInboxWork {
         """;
 
     private final String consumerName;
+    private final boolean demoPoisonEnabled;
 
     public JdbcKafkaInboxWork(String consumerName) {
+        this(consumerName, demoPoisonEnabledFromEnv());
+    }
+
+    JdbcKafkaInboxWork(String consumerName, boolean demoPoisonEnabled) {
         if (consumerName == null || consumerName.isBlank()) {
             throw new IllegalArgumentException("consumerName must not be blank");
         }
         this.consumerName = consumerName;
+        this.demoPoisonEnabled = demoPoisonEnabled;
+    }
+
+    static boolean demoPoisonEnabledFromEnv() {
+        return parseDemoPoisonFlag(Env.get("LYAPUNOV_CONSUMER_DEMO_POISON", "false"));
+    }
+
+    static boolean parseDemoPoisonFlag(String raw) {
+        if (raw == null) {
+            return false;
+        }
+        String value = raw.trim().toLowerCase(Locale.ROOT);
+        return value.equals("true") || value.equals("1") || value.equals("yes");
+    }
+
+    boolean demoPoisonEnabled() {
+        return demoPoisonEnabled;
     }
 
     @Override
@@ -96,7 +124,7 @@ public final class JdbcKafkaInboxWork implements KafkaInboxWork {
             }
         }
 
-        if (isPoisonPayload(record.value())) {
+        if (demoPoisonEnabled && isPoisonPayload(record.value())) {
             throw new SQLException(
                 "Poison payload rejected by business work (poison=true) for event " + eventId);
         }

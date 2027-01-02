@@ -1180,7 +1180,7 @@ class KafkaInboxConsumerTest {
 
         try (KafkaInboxConsumer consumer = new KafkaInboxConsumer(
             mock, topic, consumerName, processor,
-            new JdbcKafkaInboxWork(consumerName),
+            new JdbcKafkaInboxWork(consumerName, true),
             2
         )) {
             mock.rebalance(List.of(partition));
@@ -1211,6 +1211,34 @@ class KafkaInboxConsumerTest {
             assertEquals(1, processedEventCount(consumerName, validId));
             assertEquals(1, inboxCount(consumerName, validId));
             assertEquals(2L, mock.committed(partition).offset());
+        }
+    }
+
+    @Test
+    void jdbcWorkProcessesPoisonPayloadNormallyWhenGateOff() throws Exception {
+        String topic = "lyapunov-poison-off-" + UUID.randomUUID();
+        String consumerName = "poison-off-" + UUID.randomUUID();
+        TopicPartition partition = new TopicPartition(topic, 0);
+        UUID poisonId = UUID.randomUUID();
+
+        MockConsumer<String, String> mock =
+            new MockConsumer<>(OffsetResetStrategy.EARLIEST);
+        mock.updateBeginningOffsets(Map.of(partition, 0L));
+
+        try (KafkaInboxConsumer consumer = new KafkaInboxConsumer(
+            mock, topic, consumerName, processor,
+            new JdbcKafkaInboxWork(consumerName, false),
+            2
+        )) {
+            mock.rebalance(List.of(partition));
+            mock.addRecord(poisonProjectionRecord(topic, 0L, poisonId));
+
+            assertEquals(1, consumer.processAvailable(Duration.ZERO));
+
+            assertEquals(1, processedEventCount(consumerName, poisonId));
+            assertEquals(1, inboxCount(consumerName, poisonId));
+            assertEquals(0, deadLetterCount(consumerName, topic, 0, 0L));
+            assertEquals(1L, mock.committed(partition).offset());
         }
     }
 

@@ -8,6 +8,10 @@ All notable changes to LYAPUNOV are documented here. The format is based on [Kee
 
 - **Poison-pill → DLQ preset**: `JdbcKafkaInboxWork` now permanently rejects payloads flagged `"poison": true`, so the fifth one-click Scenario Runner preset ends with the poison event dead-lettered after bounded retries (expected FAIL on `no_dead_letters`/`no_missing_events`) while later events on the partition still process. Covered by `JdbcKafkaInboxWorkTest` and a `KafkaInboxConsumerTest` integration test using the real JDBC work.
 
+### Changed
+
+- **Poison rejection gated**: `JdbcKafkaInboxWork` only rejects `poison=true` payloads when `LYAPUNOV_CONSUMER_DEMO_POISON` is enabled (off by default; both demo Compose files enable it for the consumer). With the gate off, such payloads process normally — covered by a dedicated flag-off integration test.
+
 ### Fixed
 
 - **`lyapunov demo` from the released package in an empty folder**: the shaded jar now bundles the playground compose file (published `ghcr.io/bagichethan-decode/lyapunov:<version>` image, no local build, loopback-bound ports), extracted to `~/.lyapunov/demo/` when no `--compose-file` is given and no checkout compose file is found. Previously the released tarball failed outside a source checkout. Covered by an empty-folder CI smoke job (start → create event → confirm `consumer_processed_events` → tear down).

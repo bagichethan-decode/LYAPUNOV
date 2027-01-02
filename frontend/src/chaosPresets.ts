@@ -127,8 +127,8 @@ export const CHAOS_PRESETS: ChaosPreset[] = [
     title: 'Poison Pill → DLQ',
     name: 'Preset: poison pill dead-letter',
     description:
-      'The first event is flagged poison=true, so the sample business work always rejects it: retries exhaust into consumer_dead_letters, the offset commits, and later events still process. Expected FAIL on no_dead_letters/no_missing_events — then inspect or skip it in the Dead Letter Queue.',
-    blurb: 'One event always fails processing and lands in the DLQ while the partition keeps flowing. Expected FAIL report — check Dead Letter Queue.',
+      'The first event is flagged poison=true, so the sample business work rejects it when LYAPUNOV_CONSUMER_DEMO_POISON=true (set in the demo Compose files; off by default, where it processes normally): retries exhaust into consumer_dead_letters, the offset commits, and later events still process. Expected FAIL on no_dead_letters/no_missing_events — then inspect or skip it in the Dead Letter Queue.',
+    blurb: 'One event always fails processing and lands in the DLQ while the partition keeps flowing (needs LYAPUNOV_CONSUMER_DEMO_POISON=true). Expected FAIL report — check Dead Letter Queue.',
     fault: '',
     faultDurationMillis: 0,
     events: [

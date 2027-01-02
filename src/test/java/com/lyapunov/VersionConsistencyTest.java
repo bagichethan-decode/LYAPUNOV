@@ -136,6 +136,13 @@ class VersionConsistencyTest {
                 "bundled compose is missing service " + service);
         }
 
+        assertTrue(source.contains("LYAPUNOV_CONSUMER_DEMO_POISON: \"true\""),
+            "bundled demo compose must enable the poison demo gate for its consumer");
+        String rootCompose = Files.readString(
+            projectRoot().resolve("docker-compose.yml"), StandardCharsets.UTF_8);
+        assertTrue(rootCompose.contains("LYAPUNOV_CONSUMER_DEMO_POISON: \"true\""),
+            "checkout demo compose must enable the poison demo gate for its consumer");
+
         Path filtered = projectRoot().resolve("target/classes/demo/docker-compose.yml");
         assertTrue(Files.isRegularFile(filtered),
             "Maven-filtered bundled compose missing under target/classes (run via Maven lifecycle)");
